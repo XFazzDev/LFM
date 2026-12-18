@@ -1,5 +1,6 @@
+import { freshMotion } from './hardware'
 import { drawTechnowars } from './technowars'
-import { runIndex, drive, type Phase } from './indexed'
+import { runIndex, drive, motorTest, type Phase } from './indexed'
 import { routePosition, routeDistance, routeLength } from './techcup'
 import { useEffect, useMemo, useState } from 'react'
 import { HEIGHT, WIDTH, markers, type Track, type Point, type Step } from './model'
@@ -7,6 +8,7 @@ import { HEIGHT, WIDTH, markers, type Track, type Point, type Step } from './mod
 export type Surface = {
   canvas: HTMLCanvasElement
   pixels: Uint8ClampedArray
+  gray: Uint8Array
   preview: HTMLImageElement | null
 }
 export type Sensor = { x: number; y: number; active: boolean }
@@ -57,7 +59,17 @@ export function surfaceFor(track: Track, image: HTMLImageElement | null): Surfac
     ctx.drawImage(image, -w / 2, -h / 2, w, h)
   } else {
     ctx.translate(-WIDTH / 2, -HEIGHT / 2)
-    if (track.id === 'technowars') drawTechnowars(ctx)
+    if (track.id === 'zone') {
+      ctx.translate(400, 320)
+      ctx.scale(800 / 2700, 800 / 2700)
+      ctx.lineWidth = 20
+      ctx.beginPath()
+      ctx.roundRect(-1050, -600, 2100, 1200, 300)
+      ctx.stroke()
+      ctx.globalCompositeOperation = 'difference'
+      ctx.fillStyle = 'white'
+      ctx.fillRect(150, -750, 700, 300)
+    } else if (track.id === 'technowars') drawTechnowars(ctx)
     else {
       ctx.lineWidth = 11
       ctx.stroke(new Path2D(track.id === 'oval' ? oval : circuit))
@@ -66,13 +78,15 @@ export function surfaceFor(track: Track, image: HTMLImageElement | null): Surfac
   ctx.restore()
   const bitmap = ctx.getImageData(0, 0, WIDTH, HEIGHT)
   const pixels = bitmap.data
+  const gray = new Uint8Array(WIDTH * HEIGHT)
   for (let i = 0; i < pixels.length; i += 4) {
     const luma = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114
+    gray[i / 4] = Math.round(p.invert ? 255 - luma : luma)
     const black = p.invert ? luma > p.threshold : luma <= p.threshold
     pixels[i] = pixels[i + 1] = pixels[i + 2] = black ? 0 : 255
   }
   ctx.putImageData(bitmap, 0, 0)
-  return { canvas, pixels, preview: track.lane ? image : null }
+  return { canvas, gray, pixels, preview: track.lane ? image : null }
 }
 export function useSurface(track: Track) {
   const [loaded, setLoaded] = useState<{ src: string; image: HTMLImageElement | null }>()
@@ -98,7 +112,12 @@ export function useSurface(track: Track) {
   )
 }
 
-export function sample(surface: Surface, pose: Point, config: Track['sensorConfig']): Sensor[] {
+export function sample(
+  surface: Surface,
+  pose: Point,
+  config: Track['sensorConfig'],
+  threshold?: number,
+): Sensor[] {
   const angle = (pose.heading * Math.PI) / 180
   const cos = Math.cos(angle)
   const sin = Math.sin(angle)
@@ -119,7 +138,9 @@ export function sample(surface: Surface, pose: Point, config: Track['sensorConfi
         col < WIDTH &&
         row >= 0 &&
         row < HEIGHT &&
-        surface.pixels[(row * WIDTH + col) * 4] === 0
+        (threshold === undefined
+          ? surface.pixels[(row * WIDTH + col) * 4] === 0
+          : surface.gray[row * WIDTH + col] <= threshold)
       )
         hits++
     }
@@ -130,7 +151,9 @@ export function initial(track: Track, origin = 'start', surface?: Surface | null
   const start = markers(track).find((p) => p.id === origin) ?? { ...track.start, id: 'start' }
   const plan = track.plans[track.selectedPlan]
   const signals = surface ? sample(surface, start, track.sensorConfig).map((s) => s.active) : []
-  const first = plan.program?.starts[start.id] ?? 0
+  const first = start.id === 'start' ? 0 : (plan.program?.starts[start.id] ?? (plan.program ? 1 : 0))
+  const cpAction = plan.program?.cpActions[start.id]
+
   const speed =
     plan.program?.defaultSpeed ??
     plan.program?.rows[first].speedA ??
@@ -144,9 +167,15 @@ export function initial(track: Track, origin = 'start', surface?: Surface | null
     running: false,
     visited: [] as string[],
     checkpoint: start.id,
-    routeOffset: track.lane && plan.number === 1 ? routeDistance(start.id) : null,
+    routeOffset: track.lane && plan.number === 1 && !plan.program ? routeDistance(start.id) : null,
     inverted: false,
-    index: first,
+    cal: 0,
+    lastIndex: Math.max(0, first - 1),
+    index: cpAction ? Math.max(0, first - 1) : first,
+    pendingCP: cpAction ? start.id : '',
+    direct: start.id === 'start' || !!cpAction,
+    activePlan: track.selectedPlan,
+    ...freshMotion(),
     forward: track.sensorConfig.forwardPx,
     spacing: track.sensorConfig.spacingPx,
     center: track.sensorConfig.centerPx,
@@ -176,11 +205,18 @@ function matches(condition: Step['condition'], signals: boolean[]) {
   }
 }
 
+export function sense(sim: Simulation, track: Track, surface: Surface) {
+  const limit = track.hardware.calibration[sim.cal]
+  return sample(surface, sim.pose, track.sensorConfig, limit === 128 ? undefined : limit)
+}
 export function advance(sim: Simulation, surface: Surface, track: Track, dt: number): Simulation {
   const next = { ...sim, pose: { ...sim.pose } }
-  const config = track.sensorConfig
-  const signals = sample(surface, sim.pose, config).map((s) => s.active)
-  const plan = track.plans[track.selectedPlan]
+  const plan = track.plans[sim.activePlan]
+  if (next.motorTest) {
+    motorTest(next, track)
+    return next
+  }
+  const signals = sense(sim, track, surface).map((s) => s.active)
   const marker = markers(track).find(
     (m) =>
       !sim.visited.includes(m.id) && Math.hypot(m.x - sim.pose.x, m.y - sim.pose.y) <= (track.lane ? 3 : 13),
@@ -206,12 +242,12 @@ export function advance(sim: Simulation, surface: Surface, track: Track, dt: num
       }
       if (step.action === 'Color') next.inverted = !sim.inverted
     }
-    if (marker.id === 'finish' || step?.action === 'Stop') {
+    if ((!plan.program && marker.id === 'finish') || step?.action === 'Stop') {
       return { ...next, running: false, status: marker.id === 'finish' ? 'Selesai' : 'Berhenti' }
     }
   }
   if (plan.program) {
-    runIndex(next, plan.program, signals, dt)
+    runIndex(next, track, signals, surface)
     return next
   }
   if (track.lane && next.routeOffset !== null) {
@@ -226,7 +262,7 @@ export function advance(sim: Simulation, surface: Surface, track: Track, dt: num
     return next
   }
   next.status = next.running ? 'Berjalan' : 'Jeda'
-  drive(next, signals, next.speed, dt * 1000)
+  drive(next, track, signals, next.speed, 3)
   next.elapsed += dt
   return next
 }

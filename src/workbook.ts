@@ -15,6 +15,8 @@ export async function download(plan: Plan) {
       plan.program?.stop ?? 0,
       JSON.stringify(plan.program?.starts ?? {}),
       plan.program?.defaultSpeed,
+      plan.program?.stopPhase,
+      JSON.stringify(plan.program?.cpActions ?? {}),
     ],
     ['No', ...keys].map((value) => ({ value, fontWeight: 'bold', backgroundColor: '#D9EAF6' })),
     ...(plan.program?.rows ?? plan.steps).map((step, i) => [
@@ -32,7 +34,7 @@ export async function readPlan(file: File, track: Track, number: number) {
   const { readSheet } = await import('read-excel-file/browser')
   const [meta, columns, ...rows] = await readSheet(file)
   const indexed = meta?.[2] === 'Index'
-  const keys = indexed ? indexFields : fields
+  const keys = indexed ? (columns?.length === 18 ? indexFields.slice(0, 17) : indexFields) : fields
   if (
     meta?.[0] !== format ||
     !['Index', 'Marker'].includes(String(meta[2])) ||
@@ -53,6 +55,8 @@ export async function readPlan(file: File, track: Track, number: number) {
           stop: meta[3],
           starts: JSON.parse(String(meta[4])),
           defaultSpeed: meta[5] ?? undefined,
+          stopPhase: meta[6] ?? undefined,
+          cpActions: JSON.parse(String(meta[7] ?? '{}')),
         }
       : undefined,
   }

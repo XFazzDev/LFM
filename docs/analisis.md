@@ -19,28 +19,40 @@ Acuan utama ialah [simulator publik](https://robotics.ichibot.id/simulator) yang
 
 Berkas antarmuka publik menyebut Ultimate 5 Max, susunan 14 sensor melengkung, pilihan PID/LQR, kalibrasi, encoder, tes motor, buzzer, waktu putaran, kompetisi, leaderboard, penyimpanan akun dan koneksi server simulasi. Adanya label tidak membuktikan perilaku server atau rumus firmware. Pengujian terbatas pada fitur publik simulator. Ekspor Excel menampilkan pemberitahuan di halaman, tetapi isi workbook resmi belum dapat diverifikasi. Jangan menganggap berkas latihan kompatibel dengan perangkat fisik.
 
-## Keputusan desain
+## Pengukuran Ultimate 5 Max
 
-LFM mempertahankan dua jalur TechCup dari PDF pengguna, unggahan dan penyimpanan lokal. Rute panduan P1 memakai satu interpretasi lintasan. P2 dan mode indeks memakai piksel. Preset terkait ke masing-masing lintasan agar koordinat latihan tetap valid. Mesin indeks lokal menggunakan satuan simulasi dan waktu dalam milidetik. Hasil gerak tidak dikalibrasi terhadap motor robot fisik.
+Pengujian dilakukan dari Start melalui keypad dan pengaturan pada simulator publik, dengan P4 Ganti warna garis. Untuk Stop 000, LFM dan simulator publik sama-sama menampilkan 1,53 detik. Durasi ini sesuai dengan Delay 50 ms ditambah 740 hitungan Timer A pada 2 ms per hitungan.
 
-## Mencoba versi LFM
+| Arena dan kondisi | Waktu tampilan publik | Waktu mesin LFM | Hasil |
+| --- | ---: | ---: | --- |
+| Zona Warna Terbalik, LQR, Stop 002 Speed A | 4,86 s | 4,848 s | Keduanya selesai |
+| Zona Warna Terbalik, PID, Stop 002 Speed A | 4,88 s | 4,833 s | Keduanya selesai |
+| Technowars 5, LQR, Stop 002 Speed A | 2,20 s | 1,729 s | Situs mencatat keluar lintasan. LFM kehilangan garis lebih awal saat menunggu 001. |
 
-1. Buka TechCup Season 1 dan pilih jalur merah atau biru. P1 menjalankan rute panduan, P2 mengikuti sensor, P3 menjalankan indeks. P3 dimulai dengan satu instruksi selama 500 ms agar mudah diuji.
-2. Untuk membandingkan dengan screenshot, pilih Technowars 5. P4 menggunakan tiga baris contoh dengan parameter yang tampak di halaman. P4 adalah latihan perubahan warna. Plan ini tidak dirancang untuk menyelesaikan semua persimpangan Technowars.
-3. Pada Layar robot, tahan OKR selama 0,6 detik lalu lepas untuk menjalankan atau menjeda. Tahan OKL di SET PLAN untuk membuka detail. Panah kanan dan kiri menelusuri indeks. Esc kembali. Tekan singkat OKR dari layar utama untuk membuka menu. Check Sensor mengaktifkan Free Move. Calibrate membuka editor. Advance membawa pengguna ke tabel.
-4. Pada Tabel plan, pilih **+ Plan indeks** untuk membuat program terpisah. Klik baris untuk mengubah pola, logika, motor, warna dan timer. Pilih Stop at sebagai indeks akhir inklusif. Kolom Mulai i mengikuti titik asal yang sedang dipilih. Tombol Mirror menukar sisi pada indeks yang dibuka.
-5. Gunakan Export Excel dan Import Excel untuk menyalin satu plan LFM. Impor membuat plan baru. Untuk menyimpan citra dan semua plan sekaligus, unduh .ichibot.json lewat ikon unduh panel lintasan.
+Setiap angka publik adalah satu pembacaan dari layar. Waktu merupakan waktu simulasi. Zona dipakai saat menyetel model sehingga kecocokan waktu pada arena ini tidak mengukur akurasi secara umum. Technowars digambar ulang dari screenshot dan masih memiliki perbedaan geometri dan respons di tikungan. Tidak ada pembanding TechCup di daftar arena publik yang dicoba.
 
-## Perilaku yang dibangun dan batas kesetaraan
+## Latihan TechCup
 
-| Bagian | Implementasi lokal |
-| --- | --- |
-| Skema | Technowars 5 digambar ulang berdasarkan proporsi screenshot. Tidak ada berkas gambar, sprite, font atau program vendor yang disalin ke proyek. Sirkuit lama masih ada sebagai Sirkuit latihan. |
-| Optik | Sampel dari bitmap biner. Posisi tiga sensor terluar pada kedua sisi dimundurkan secara proporsional. Lebar dan jarak tetap bisa diatur. Sensor analog dan derau belum dimodelkan. |
-| Program | 151 baris per plan indeks. Motion atau If Line Sensor. 37 pilihan mask dan penyuntingan 14 bit. EQUAL membandingkan seluruh bit. OR menerima setidaknya satu bit terpilih, XOR tepat satu. Ini interpretasi lokal. |
-| Gerak | Trigger → Break → Action → Speed A → Speed B. Waktu simulasi dalam ms dan kecepatan linier dalam px/s. Delay encR P4 diaproksimasi sebagai waktu, bukan hitungan encoder. JUMP TO berlaku di dalam satu plan. Fan dan Gripper menampilkan perintah saja. |
-| Batas | Belum menyamai menu firmware lengkap, pemicu A0/A15, PID/LQR, kalibrasi motor, seluruh katalog arena, kompetisi, akun, sinkronisasi, dan berkas Excel resmi. Tidak ada koneksi ke server simulasi ICHIBOT saat menjalankan LFM. |
+- Pilih jalur merah atau biru dan ST Start. Profil baru membuka **P5 Start ke CP 01**. Profil lama mempertahankan plan pilihan pengguna. P5 menjalankan 31 cm, belok kanan 125° dan 26 cm mengikuti garis, menunggu sensor tengah dan menempuh 23 cm, lalu maju 244 pulsa roda kiri. Plan berhenti pada fase Action di i:003. Uji LQR bawaan mencapai CP 01 pada 3,023 s dan 3,025 s. Ini latihan satu sektor.
+- P4 menguji perintah 10 cm. Odometri terbaca 100,11 mm pada kedua jalur. P3 menguji 250 hitungan Timer A selama 500 ms. P2 murni mengikuti sensor dan bisa kehilangan garis di percabangan awal. P1 melalui enam titik pada rute panduan dari PDF. P1 tidak memakai pengendali motor. Pusat rotasi kedua jalur di raster 800 × 640 diukur pada (398,5, 315).
+- Editor lintasan mengatur skala fisik dalam mm per piksel kanvas. TechCup memakai 7,5 mm/px. Pengaturan perangkat dan program tersimpan per lintasan di IndexedDB. Berkas Excel LFM membawa satu plan. Untuk memindahkan konfigurasi lintasan kustom gunakan .ichibot.json.
+
+## Navigasi dan aturan
+
+- Pilih to MAIN MENU dengan DWNL tiga kali lalu OKL. Di HARDWARE buka Run Control, ubah LQR/PID dengan UPR, lalu buka Setting untuk mengatur slot 1–5. Motor DC menguji dua arah di tempat. Encoder menampilkan pulsa, jarak dan sudut. Tombol OKL mereset pembacaan. ADVANCE memuat Checkpoint, Mirror Plan, Plan Display, reset, kecepatan, Lost Line dan nama robot.
+- Di SET PLAN gunakan OKL untuk masuk, + atau − untuk indeks, ↓ untuk mengedit, OKR untuk kembali. Tahan OKL di indeks untuk Advance index. Pada baris Stop gunakan OKL untuk fase akhir. Tahan OKR di beranda sampai Ready to go dan lepaskan. Saat berjalan, tekan salah satu OK untuk berhenti. Gunakan Jeda di bawah kanvas untuk melanjutkan dari fase yang sama.
+- Trigger 000 langsung berjalan. OR menerima salah satu sensor terpilih. XOR di UI mengikuti XR dalam dokumentasi, minimal satu di kiri dan satu di kanan. EQUAL mencocokkan semua bit. Warna dan CAL berubah saat instruksi mulai. JUMP TO mendukung plan tujuan. Checkpoint menjalankan With Action bila diaktifkan lalu menunggu indeks Run After + 1.
+- Brake mengerem, Action memberi perintah motor L/R, kemudian pencarian garis, Speed A, Speed B dan V sambil menunggu trigger. Speed B FREE dapat dipotong trigger. Delay dalam ms, derajat, encL atau encR. Timer A/B memakai 2 ms per hitungan waktu atau satuan cm, encL dan encR. Lost Line berlaku saat mengikuti garis.
+
+## Asumsi dan batas
+
+Simulasi bergerak dengan integrasi 1 ms dan dua roda diferensial. Geometri nominal 38 mm, jarak antarroda 168 mm, 192 pulsa per putaran. Parameter menu encoder mengubah konversi pembacaan. Pemetaan kecepatan, inersia, respons RPM, koreksi PID dan LQR, serta tiga pembacaan untuk pemicu merupakan pendekatan. LQR memakai model integrator ganda ternormalisasi. Slot 3 memakai Q posisi 490, laju 7150, integral 0, R 10 dengan gain 7 dan 27. PID slot 3 memakai 8, 10, 30. Keduanya memakai periode bawaan 2 ms. A0 dan A15 memakai perkiraan intensitas piksel di luar 14 sensor. Fan dan gripper hanya indikator. Kalibrasi ambang, menu dan perilaku motor belum setara penuh dengan firmware. LFM berjalan lokal tanpa koneksi ke robot atau server simulasi ICHIBOT.
+
+Rujukan dokumentasi resmi meliputi [Menu Chios](https://robotics.ichibot.id/docs/ultimate-5-max/menu-chios), [Path Planning](https://robotics.ichibot.id/docs/ultimate-5-max/path-planning), [Warna Garis](https://robotics.ichibot.id/docs/ultimate-5-max/warna-garis), [Test Motor & Encoder](https://robotics.ichibot.id/docs/ultimate-5-max/test-motor-encoder), [Checkpoint](https://robotics.ichibot.id/docs/ultimate-5-max/checkpoint), [Jump Plan](https://robotics.ichibot.id/docs/ultimate-5-max/jump-plan) dan [Lost Line](https://robotics.ichibot.id/docs/ultimate-5-max/lost-line).
 
 ## Pengujian ulang
 
-Jalankan `npm ci`, `npm run build`, lalu `npm run preview -- --port 3000`. Dengan Python Playwright dan Chromium yang tersedia, jalankan `python3 tests/simulator.py` pada terminal kedua. Variabel opsional `CHROMIUM` menerima path executable dan `PREVIEW_URL` menerima alamat server uji. Pengujian menggunakan profil browser sementara.
+Gunakan npm ci dan Python dengan Playwright serta Chromium. Variabel CHROMIUM menerima path executable.
+
+1. Jalankan `npm run dev -- --port 5173` lalu `python3 tests/engine.py` untuk menguji aturan dan merekam waktu simulasi. Pengujian ini memuat modul TypeScript melalui Vite.
+2. Jalankan `npm run build` dan `npm run preview -- --port 3000`, lalu `python3 tests/simulator.py` di terminal lain. Gunakan PREVIEW_URL untuk menguji versi yang sudah di-deploy. Pengujian UI memakai profil sementara.

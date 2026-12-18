@@ -1,4 +1,5 @@
-import { colorPlan, newProgram, programSchema } from './program'
+import { hardwareSchema } from './hardware'
+import { colorPlan, techCupSector, newProgram, programSchema, instruction } from './program'
 import { z } from 'zod'
 import { create } from 'zustand'
 import { get, set } from 'idb-keyval'
@@ -65,6 +66,8 @@ export const planSchema = z.object({
   steps: z.array(step).max(1000),
 })
 const schema = z.object({
+  hardware: hardwareSchema.prefault({}),
+  mmPerPx: z.number().min(0.1).max(100).default(5),
   name,
   lane: z.enum(['red', 'blue']).optional(),
   createdAt: z.string().default(() => new Date().toISOString()),
@@ -110,6 +113,8 @@ export function newPlan(
 export function blankTrack(imageDataUrl: string, name: string): Track {
   return {
     id: id(),
+    hardware: hardwareSchema.parse({}),
+    mmPerPx: 5,
     imageDataUrl,
     name,
     createdAt: new Date().toISOString(),
@@ -177,6 +182,7 @@ function circuit(simple: boolean): Track {
 function technowars() {
   const t = blankTrack('', 'Technowars 5')
   t.id = 'technowars'
+  t.mmPerPx = 4050 / 640
   t.builtin = true
   t.start = { x: 269.6, y: 604.35, heading: 270 }
   t.finish = { x: 319, y: 54, heading: 270 }
@@ -194,15 +200,58 @@ function techCup(lane: Lane): Track {
   track.builtin = true
   track.id = 'techcup-' + lane
   track.lane = lane
+  track.mmPerPx = 7.5
   track.start = route[0]
   track.checkpoints = route.slice(1, -1)
   track.finish = route.at(-1)!
   // Simulation pixels at 800 px per 6 m of track, adjustable in the editor.
   track.sensorConfig = sensorConfig.parse({ spacingPx: 1.5, widthPx: 1, forwardPx: 19, curved: true })
   track.plans = [newPlan(track, 1, 'Rute panduan', 45), newPlan(track, 2, 'Ikuti sensor', 35)]
+  track.selectedPlan = 4
   return track
 }
+function zone() {
+  const t = blankTrack('', 'Zona Warna Terbalik')
+  t.id = 'zone'
+  t.builtin = true
+  t.mmPerPx = 2700 / 800
+  t.start = { x: 400, y: 320 + 600 / t.mmPerPx, heading: 0 }
+  t.sensorConfig = sensorConfig.parse({
+    curved: true,
+    spacingPx: 9.5 / t.mmPerPx,
+    forwardPx: 142.8 / t.mmPerPx,
+    widthPx: 1,
+  })
+  t.plans = [{ number: 4, name: 'Ganti warna garis', steps: [], program: colorPlan() }]
+  return t
+}
 function upgrade(t: Track): Track {
+  if (!t.hardware) {
+    if (t.builtin && t.lane === 'blue') {
+      const route = routeMarkers('blue')
+      t = { ...t, start: route[0], checkpoints: route.slice(1, -1), finish: route.at(-1)! }
+    }
+    const plans = t.plans.map((p) => {
+      if (!p.program) return p
+      const program = programSchema.parse(p.program)
+      if (
+        t.id === 'technowars' &&
+        p.number === 4 &&
+        program.rows[1].delay === 120 &&
+        program.rows[1].timerB === 0
+      ) {
+        program.rows[1] = { ...program.rows[1], delayUnit: 'encR', timerB: 99999, modeB: 'FREE', speedB: 100 }
+        program.rows[2].slot = 4
+      }
+      return { ...p, program }
+    })
+    t = {
+      ...t,
+      hardware: hardwareSchema.parse({}),
+      mmPerPx: t.lane ? 7.5 : t.id === 'technowars' ? 4050 / 640 : 5,
+      plans,
+    }
+  }
   if (t.builtin && t.id === 'tech5' && t.name === 'Technowars 5') t = { ...t, name: 'Sirkuit latihan' }
   if (t.builtin && t.id === 'oval' && t.name === 'Sprint Oval') t = { ...t, name: 'Oval Latihan' }
   if (t.builtin && t.sensorConfig.curved === undefined)
@@ -215,9 +264,22 @@ function upgrade(t: Track): Track {
       ...t,
       plans: [...t.plans, { number: 3, name: 'Latihan indeks', steps: [], program: newProgram(35) }],
     }
+  if (t.builtin && t.lane && !t.plans.some((p) => p.number === 4)) {
+    const program = newProgram(35)
+    program.rows[0] = instruction.parse({ speedA: 35, timerA: 10, unitA: 'cm' })
+    t = { ...t, plans: [...t.plans, { number: 4, name: 'Uji encoder 10 cm', steps: [], program }] }
+  }
+  if (t.builtin && t.lane && t.plans.length < 99 && !t.plans.some((p) => p.number === 5)) {
+    t = {
+      ...t,
+      plans: [...t.plans, { number: 5, name: 'Start ke CP 01', steps: [], program: techCupSector() }],
+    }
+  }
   return t
 }
-const defaults = [techCup('red'), techCup('blue'), technowars(), circuit(true), circuit(false)].map(upgrade)
+const defaults = [techCup('red'), techCup('blue'), technowars(), zone(), circuit(true), circuit(false)].map(
+  upgrade,
+)
 type Project = { tracks: Track[]; active: string; savedAt?: number }
 type Library = Project & {
   status: 'loading' | 'ready' | 'saving' | 'error'
@@ -310,9 +372,12 @@ get<Project>(projectKey)
     loaded = true
     const tracks = defaults.map((t) => project?.tracks.find((saved) => saved.id === t.id) ?? t).map(upgrade)
     const custom = project?.tracks.filter((t) => !t.builtin) ?? []
-    persisted = { active: defaults[0].id, ...project, tracks: [...tracks, ...custom] }
+    persisted = { active: defaults[0].id, ...project, tracks: [...tracks, ...custom.map(upgrade)] }
     const recovered = recover(persisted)
-    useLibrary.setState({ ...(recovered ?? persisted), status: 'ready' })
+    useLibrary.setState({
+      ...(recovered ? { ...recovered, tracks: recovered.tracks.map(upgrade) } : persisted),
+      status: 'ready',
+    })
     if (recovered) useLibrary.getState().select(recovered.active)
     else pending(null)
   })

@@ -1,5 +1,5 @@
 // Route coordinates use the 1800 × 750 reference frame of the supplied PDF.
-// The two lanes have rotational symmetry. At intersections this is one practice
+// The PDF lanes rotate around (398.5, 315) in the 800 × 640 raster. At intersections this is one practice
 // route through the drawing, independent of the optical sensor readings.
 const sections = [
   ['Start', 'M96 98 H142 L157 48 H180 L157 134 H294'],
@@ -59,7 +59,7 @@ export function routePosition(lane: Lane, distance: number) {
   const before = points[Math.max(i - 4, 0)]
   const after = points[Math.min(i + 4, points.length - 1)]
   const heading = (Math.atan2(after.y - before.y, after.x - before.x) * 180) / Math.PI
-  return lane === 'red' ? { x, y, heading } : { x: 800 - x, y: 640 - y, heading: heading + 180 }
+  return lane === 'red' ? { x, y, heading } : { x: 797 - x, y: 630 - y, heading: heading + 180 }
 }
 
 export function routeMarkers(lane: Lane) {

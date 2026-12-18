@@ -440,6 +440,15 @@ function Calibration({ original, close }: { original: Track; close: () => void }
             </button>
           )}
           <h3>Kalibrasi sensor</h3>
+          <Slider
+            label="Skala fisik"
+            min={0.1}
+            max={100}
+            step={0.1}
+            value={track.mmPerPx}
+            unit=" mm/px"
+            change={(v) => patch({ mmPerPx: v })}
+          />
           <label className="flex items-center gap-2">
             <input
               type="checkbox"

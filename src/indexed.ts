@@ -1,106 +1,246 @@
-import { matchesMask, type Program } from './program'
-import type { Simulation } from './engine'
-import { WIDTH, HEIGHT, clamp } from './model'
+import { matchesMask, type Instruction } from './program'
+import { gains, odometry } from './hardware'
+import type { Simulation, Surface } from './engine'
+import { WIDTH, HEIGHT, clamp, type Track } from './model'
 
-export type Phase = 'Trigger' | 'Break' | 'Action' | 'Speed A' | 'Speed B' | 'Stop'
-const order: Phase[] = ['Trigger', 'Break', 'Action', 'Speed A', 'Speed B', 'Stop']
+export type Phase = 'Trigger' | 'Brake' | 'Action' | 'Cari garis' | 'Speed A' | 'Speed B' | 'Stop'
+function finish(s: Simulation, status = 'Selesai') {
+  s.running = false
+  s.phase = 'Stop'
+  s.status = status
+  s.wheelL = s.wheelR = 0
+}
 
-// Consume one fixed simulation tick. Carry remaining time across short or zero-length phases.
-export function runIndex(sim: Simulation, program: Program, signals: boolean[], dt: number) {
-  let remain = dt * 1000
-  sim.status = sim.running ? 'Berjalan' : 'Jeda'
-  if (sim.index > program.stop) sim.phase = 'Stop'
-  for (let transitions = 0; transitions < 12; transitions++) {
-    const row = program.rows[sim.index]
-    const phase = sim.phase
-    if (phase === 'Stop') {
-      sim.status = 'Selesai'
-      sim.running = false
-      return
-    }
+// Distances are in mm. Positive yaw is clockwise in canvas coordinates.
+function wheels(s: Simulation, t: Track, left: number, right: number, action = false) {
+  const h = t.hardware
+  const speed =
+    action && h.rpm
+      ? ((h.multiplier / 10) * 38 * Math.PI) / 60
+      : 13.9 - Math.max(0, (left + right) / 2 - 90) * 0.023
+  const response = action && h.rpm ? 0.25 : 0.08
+  s.wheelL += (clamp(left, -255, 255) * speed - s.wheelL) * response
+  s.wheelR += (clamp(right, -255, 255) * speed - s.wheelR) * response
+  const dl = s.wheelL / 1000,
+    dr = s.wheelR / 1000
+  odometry(s, h, dl, dr)
+  if (s.motorTest) return
+  const yaw = (dl - dr) / 168
+  const a = (s.pose.heading * Math.PI) / 180 + yaw / 2
+  const ds = (dl + dr) / (2 * t.mmPerPx)
+  s.pose.x += ds * Math.cos(a)
+  s.pose.y += ds * Math.sin(a)
+  s.pose.heading = (s.pose.heading + (yaw * 180) / Math.PI + 360) % 360
+  const width = t.id === 'technowars' ? WIDTH * 0.475 : WIDTH
+  const height = t.lane ? (WIDTH * 2.5) / 6 : HEIGHT
+  if (Math.abs(s.pose.x - WIDTH / 2) > width / 2 || Math.abs(s.pose.y - HEIGHT / 2) > height / 2)
+    finish(s, 'Keluar dari lintasan')
+}
+
+export function motorTest(s: Simulation, t: Track) {
+  const h = t.hardware
+  const speed = h.testSpeed * (s.elapsed < h.testSeconds ? 1 : -1)
+  const l = h.testMode === 'LFT-RGT' ? -speed : speed
+  wheels(s, t, l, h.testMode === 'FWD-BWD' ? l : -l, true)
+  s.elapsed += 0.001
+  if (s.elapsed >= 2 * h.testSeconds - 1e-9) {
+    s.motorTest = false
+    s.running = false
+    s.status = 'Test Done'
+    s.wheelL = s.wheelR = 0
+  }
+}
+
+export function drive(s: Simulation, t: Track, signals: boolean[], speed: number, slot: number) {
+  const h = t.hardware,
+    p = h.profiles[slot - 1]
+  const hits = signals.flatMap((on, i) => (on !== s.inverted ? [i - 6.5] : []))
+  s.lostMs = hits.length ? 0 : s.lostMs + 1
+  if (h.lost && s.lostMs >= h.lost) {
+    finish(s, 'LOST LINE')
+    return
+  }
+  if (!s.following || ++s.period >= p.dt) {
+    const raw = hits.length
+      ? s.follow === 'LEFT'
+        ? hits[0]
+        : s.follow === 'RIGHT'
+          ? hits[hits.length - 1]
+          : hits.reduce((a, b) => a + b, 0) / hits.length
+      : s.error
+    const filter = h.mode === 'LQR' ? p.filter : 0
+    const error = s.following ? s.error + ((raw - s.error) * p.dt) / (p.dt + filter) : raw
+    const rate = s.following ? ((error - s.error) * 2) / p.dt : 0
+    s.integral = clamp(s.integral + (error * p.dt) / 1000, -10, 10)
+    const g = h.mode === 'LQR' ? gains(p) : { k: p.kp, d: p.kd, ki: p.ki }
+    s.correction = (h.mode === 'PID' ? 0.87 : 1) * (g.k * error + g.d * rate + g.ki * s.integral)
+    s.error = error
+    s.period = 0
+    s.following = true
+  }
+  const ramp = { Off: 0, Slow: 170, Medium: 110, Fast: 40 }[h.throttle]
+  const v = s.phase === 'Speed A' && ramp ? speed * Math.min(1, 0.3 + (0.7 * s.phaseMs) / ramp) : speed
+  wheels(s, t, clamp(v + s.correction, p.min, p.max), clamp(v - s.correction, p.min, p.max))
+}
+function begin(s: Simulation, phase: Phase) {
+  s.phase = phase
+  s.phaseMs = 0
+  s.phaseL = s.encL
+  s.phaseR = s.encR
+  if (phase === 'Brake') {
+    s.lostMs = s.matchMs = s.integral = s.correction = 0
+    s.following = false
+  }
+}
+function progress(s: Simulation, t: Track, unit: string) {
+  const l = Math.round(s.encL) - Math.round(s.phaseL),
+    r = Math.round(s.encR) - Math.round(s.phaseR)
+  const mm = (Math.PI * t.hardware.diameter) / t.hardware.ppr
+  switch (unit) {
+    case 'degree':
+      return (Math.abs(l - r) * mm * 180) / (Math.PI * t.hardware.base)
+    case 'cm':
+      return (Math.abs(l + r) * mm) / 20
+    case 'encL':
+      return Math.abs(l)
+    case 'encR':
+      return Math.abs(r)
+    default:
+      return s.phaseMs / (s.phase.startsWith('Speed') ? 2 : 1)
+  }
+}
+function auxiliary(s: Simulation, t: Track, surface: Surface, left: boolean) {
+  // Approximate A15/A0 with grayscale samples one pitch outside the 14 digital sensors.
+  const a = (s.pose.heading * Math.PI) / 180,
+    c = Math.cos(a),
+    sn = Math.sin(a)
+  const offset = (left ? -7.5 : 7.5) * s.spacing + s.center
+  const forward = t.sensorConfig.curved ? s.forward * 0.727 : s.forward
+  const x = Math.round(s.pose.x + forward * c - offset * sn)
+  const y = Math.round(s.pose.y + forward * sn + offset * c)
+  if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return 0
+  return Math.round(((255 - surface.gray[y * WIDTH + x]) * 4095) / 255)
+}
+function triggered(s: Simulation, row: Instruction, signals: boolean[], t: Track, surface: Surface) {
+  if (row.trigger === 'Motion') return true
+  const hits = signals.map((b) => b !== s.inverted)
+  const adc = row.trigger === 'If Line Sensor' ? 0 : auxiliary(s, t, surface, row.trigger.startsWith('A15'))
+  const yes =
+    row.trigger === 'If Line Sensor'
+      ? matchesMask(row, hits)
+      : row.trigger.endsWith('<')
+        ? adc < row.threshold
+        : adc > row.threshold
+  s.matchMs = yes ? s.matchMs + 1 : 0
+  return s.matchMs >= 3
+}
+function advanceRow(s: Simulation) {
+  s.pendingCP = ''
+  s.index++
+  s.direct = false
+  s.matchMs = 0
+  begin(s, 'Trigger')
+}
+
+// Each call advances at most 1 ms. Zero-duration transitions consume no clock time.
+export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: Surface) {
+  s.status = s.running ? 'Berjalan' : 'Jeda'
+  if (s.elapsed >= s.fanUntil) s.fan = 0
+  let spent = false
+  for (let i = 0; i < 1024; i++) {
+    const program = t.plans[s.activePlan]?.program
+    if (!program) return finish(s, 'Plan tidak tersedia')
+    if (!s.pendingCP && s.index > program.stop) return finish(s)
+    const row = s.pendingCP ? program.cpActions[s.pendingCP] : program.rows[s.index]
+    if (!row) return finish(s, 'Indeks tidak tersedia')
+    const stop = s.index === program.stop && !s.pendingCP
+    const phase = s.phase
+    s.follow = row.follow
+    if (phase === 'Stop') return
     if (phase === 'Trigger') {
-      if (row.trigger !== 'Motion' && !matchesMask(row, signals)) {
-        drive(sim, signals, sim.speed, remain)
-        sim.elapsed += remain / 1000
-        return
-      }
-      sim.fan = row.fan
-      sim.gripper = row.gripper
-      sim.inverted = row.line === 'WHITE'
-      sim.follow = row.follow
-      sim.phase = 'Break'
-      sim.phaseMs = 0
-      if (row.action === 'JUMP TO') {
-        sim.index = row.jump
-        sim.phase = 'Trigger'
-        sim.elapsed += remain / 1000
-        return
-      }
-      continue
-    }
-    const duration = { Break: row.brake, Action: row.delay, 'Speed A': row.timerA, 'Speed B': row.timerB }[
-      phase
-    ]
-    const span = Math.min(remain, Math.max(0, duration - sim.phaseMs))
-    if (span > 0) {
-      if (phase === 'Action') {
-        const turning = row.action.startsWith('Turn')
-        const left =
-          row.left || (!row.right ? (turning ? (row.action === 'Turn LEFT' ? -80 : 80) : sim.speed) : 0)
-        const right = row.right || (!row.left ? (turning ? -left : sim.speed) : 0)
-        const reverse = row.action === 'BACKWARD' ? -1 : 1
-        if (row.action !== 'PAUSE') {
-          sim.pose.heading = (sim.pose.heading + ((right - left) * -span) / 500 + 360) % 360
-          move(sim, ((left + right) * reverse * span) / 2000)
+      if (spent) return
+      if (s.direct || triggered(s, row, signals, t, surface)) {
+        s.direct = false
+        if (row.action === 'JUMP TO') {
+          if (row.jumpPlan) s.activePlan = t.plans.findIndex((p) => p.number === row.jumpPlan && p.program)
+          if (s.activePlan < 0) {
+            s.activePlan = t.selectedPlan
+            return finish(s, 'Plan tujuan tidak tersedia')
+          }
+          s.index = row.jump
+          s.direct = true
+          s.pendingCP = ''
+          continue
         }
+        s.lastIndex = s.index
+        s.inverted = row.line === 'WHITE'
+        s.cal = row.cal
+        begin(s, 'Brake')
+        continue
       }
-      if (phase === 'Speed A' || phase === 'Speed B') {
-        sim.speed = phase === 'Speed A' ? row.speedA : row.speedB
-        drive(sim, signals, sim.speed, span)
+    } else if (phase === 'Brake' && s.phaseMs >= row.brake) {
+      begin(s, 'Action')
+      continue
+    } else if (phase === 'Action' && progress(s, t, row.delayUnit) >= row.delay) {
+      s.gripper = row.gripper
+      if (row.fan) {
+        s.fan = row.fan
+        s.fanUntil = s.elapsed + row.fan
       }
-      sim.elapsed += span / 1000
-      sim.phaseMs += span
-      remain -= span
-      if (sim.status === 'Di luar lintasan') return
+      if (stop && program.stopPhase === 'Action') return finish(s)
+      begin(s, (row.left || row.right) && row.action !== 'PAUSE' ? 'Cari garis' : 'Speed A')
+      continue
+    } else if (phase === 'Cari garis' && signals.slice(4, 10).some((hit) => hit !== s.inverted)) {
+      begin(s, 'Speed A')
+      continue
+    } else if (phase === 'Speed A' && progress(s, t, row.unitA) >= row.timerA) {
+      if (stop && program.stopPhase === 'Speed A') return finish(s)
+      begin(s, 'Speed B')
+      continue
+    } else if (phase === 'Speed B') {
+      if (progress(s, t, row.unitB) >= row.timerB) {
+        if (stop) return finish(s)
+        advanceRow(s)
+        continue
+      }
+      if (
+        !spent &&
+        !stop &&
+        row.modeB === 'FREE' &&
+        program.rows[s.index + 1] &&
+        triggered(s, program.rows[s.index + 1], signals, t, surface)
+      ) {
+        advanceRow(s)
+        s.direct = true
+        continue
+      }
     }
-    if (sim.phaseMs + 1e-8 < duration) return
-    sim.phaseMs = 0
-    sim.phase = order[order.indexOf(phase) + 1]
-    if (sim.phase === 'Stop' && sim.index < program.stop) {
-      sim.index++
-      sim.phase = 'Trigger'
-      return
+    if (spent) return
+    if (phase === 'Brake') wheels(s, t, -100, -100, true)
+    else if (phase === 'Action' || phase === 'Cari garis') {
+      const factor =
+        phase === 'Cari garis' ? Math.min(1, 42 / Math.max(1, Math.abs(row.left), Math.abs(row.right))) : 1
+      if (row.action === 'PAUSE') wheels(s, t, 0, 0, true)
+      else wheels(s, t, row.left * factor, row.right * factor, true)
+      if (s.phaseMs >= 10000 && phase === 'Cari garis') return finish(s, 'Garis tidak ditemukan')
+      if (s.phaseMs >= 30000 && phase === 'Action' && row.delayUnit !== 'ms')
+        return finish(s, 'Encoder timeout')
+    } else {
+      s.speed =
+        phase === 'Speed A' ? row.speedA : phase === 'Speed B' ? row.speedB : (program.defaultSpeed ?? 80)
+      drive(s, t, signals, s.speed, row.slot)
+      if (
+        phase !== 'Trigger' &&
+        s.phaseMs >= 30000 &&
+        s.speed === 0 &&
+        (phase === 'Speed A' ? row.unitA : row.unitB) !== 'ms'
+      )
+        return finish(s, 'Encoder timeout')
     }
+    s.elapsed += 0.001
+    s.phaseMs++
+    spent = true
+    if ((s.phase as Phase) === 'Stop') return
   }
-}
-function move(sim: Simulation, distance: number) {
-  const angle = (sim.pose.heading * Math.PI) / 180
-  sim.pose.x += Math.cos(angle) * distance
-  sim.pose.y += Math.sin(angle) * distance
-  if (sim.pose.x < 0 || sim.pose.x >= WIDTH || sim.pose.y < 0 || sim.pose.y >= HEIGHT) {
-    sim.pose.x = clamp(sim.pose.x, 0, WIDTH - 1)
-    sim.pose.y = clamp(sim.pose.y, 0, HEIGHT - 1)
-    sim.running = false
-    sim.status = 'Di luar lintasan'
-  }
-}
-export function drive(sim: Simulation, signals: boolean[], speed: number, ms: number) {
-  const hits = signals.flatMap((on, i) => (on !== sim.inverted ? [i - 6.5] : []))
-  const offset =
-    sim.follow === 'LEFT'
-      ? hits[0]
-      : sim.follow === 'RIGHT'
-        ? hits.at(-1)
-        : hits.reduce((v, x) => v + x, 0) / hits.length
-  const distance = (speed * ms) / 1000
-  if (!hits.length) sim.status = 'Garis hilang'
-  else {
-    const error = (offset ?? 0) * sim.spacing + sim.center
-    sim.pose.heading =
-      (sim.pose.heading +
-        (distance * 360 * error) / (Math.PI * (Math.max(sim.forward, 10) ** 2 + error ** 2)) +
-        360) %
-      360
-  }
-  move(sim, distance)
+  finish(s, 'Loop JUMP')
 }

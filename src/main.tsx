@@ -1,3 +1,5 @@
+import { home } from './lcd'
+import { odometry } from './hardware'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -68,9 +70,9 @@ const info = {
     <>
       <h3>TechCup Season 1</h3>
       <p>
-        Pilih jalur merah atau biru. P1 mengikuti rute latihan dengan enam checkpoint yang ditentukan dari
-        gambar. P2 mengarahkan robot dari pembacaan 14 sensor. Atur belokan di persimpangan melalui tabel
-        plan. Kalibrasi menyimpan salinan lintasan. Mengubah gambar atau titik start menonaktifkan panduan.
+        Pada jalur merah atau biru, pilih P5 Start ke CP 01 dan ST Start. Empat indeks memakai jarak, sudut,
+        sensor, lalu encoder kiri. P4 menguji jarak 10 cm dan P3 menguji 250 hitungan timer. Gunakan P2 untuk
+        mencoba 14 sensor tanpa program indeks. P1 mengikuti rute panduan sampai akhir tanpa kendali motor.
       </p>
       <h3>Mode latihan</h3>
       <p>
@@ -85,29 +87,43 @@ const info = {
       </p>
       <h3>Keypad</h3>
       <p>
-        ↑ ↓ memilih baris, Enter melanjutkan pilihan. Pada SET PLAN indeks, ↓ membuka detail dan Enter memilih
-        Stop. Gunakan + atau − untuk mengubah plan, indeks Stop, checkpoint, dan kecepatan V. Esc membuka menu
-        utama atau kembali.
+        ↑ ↓ memilih baris. + dan − mengubah nilai. OKL (Enter) memilih, OKR (Esc) kembali. Di layar utama,
+        tahan OKR sampai Ready to go, lalu lepas untuk mulai. Tekan salah satu tombol OK untuk berhenti.
+        Tombol Jeda mempertahankan posisi dan fase.
       </p>
-      <h3>Mode indeks</h3>
+      <h3>Plan indeks</h3>
       <p>
-        Gunakan P3 pada TechCup, P4 pada Technowars, atau buat Plan indeks di Tabel plan. Klik baris untuk
-        menyuntingnya. Atur Stop at untuk menentukan indeks terakhir dan Mulai i untuk posisi awal pilihan.
-        Tekan lama OKL pada SET PLAN untuk meninjau indeks dan OKR untuk kembali. Tahan OKR lalu lepas untuk
-        mulai atau jeda.
+        Tekan OKL di SET PLAN. Pilih indeks dengan + atau −, kemudian tekan ↓ untuk mengedit. Tahan OKL di
+        dalam indeks untuk menyalin, menyisipkan, menghapus atau mencerminkan instruksi. Di baris Stop, OKL
+        mengganti fase akhir. Di Checkpoint, atur Run After ke indeks terakhir yang sudah selesai. With Action
+        menjalankan aksi tambahan sebelum indeks berikutnya.
       </p>
       <p>
-        Motion langsung menjalankan aksi. If Line Sensor menunggu pola pada garis hitam. OR memerlukan
-        setidaknya satu sensor yang dipilih, XOR tepat satu, EQUAL harus sama. Break menunggu, Delay
-        menggerakkan motor, lalu timer A dan B mengatur durasi mengikuti garis. JUMP TO melompat dalam plan
-        ini. Semua durasi memakai ms kecuali Fan. Fan dan Gripper hanya indikator. Excel menggunakan format
-        LFM dan diimpor sebagai plan baru.
+        i:000 berjalan langsung. Motion meneruskan tanpa sensor. Untuk If Line Sensor, OR memerlukan satu
+        sensor terpilih, XOR (XR) memerlukan minimal satu di tiap sisi, dan EQUAL memerlukan pola persis.
+        Brake mengerem, lalu motor bergerak sesuai L/R selama Delay. Timer A dan B memakai 2 ms per hitungan
+        waktu. Speed B FREE bisa berakhir lebih awal ketika pemicu selanjutnya cocok. JUMP TO langsung menuju
+        indeks tujuan.
       </p>
-      <h3>Tabel plan penanda</h3>
+      <h3>Kontrol dan encoder</h3>
       <p>
-        Di setiap marker, robot menjalankan aturan pertama dengan kondisi sensor yang sesuai. Line mengikuti
-        garis, Stop menjeda, Turn membelok 90°, dan Color membalik warna yang diikuti. Indeks menandai langkah
-        pada LCD. Sensor menampilkan piksel hitam fisik. Kecepatan diukur dalam piksel per detik.
+        Pilih to MAIN MENU → HARDWARE → Run Control, lalu + untuk beralih antara PID dan LQR. Ubah slot di
+        Setting dan pilih slot per indeks. Encoder menampilkan pulsa, jarak dan sudut. Motor DC → Test Now
+        menguji roda tanpa memindahkan robot. ADVANCE mengatur Lost Line dan Plan Display. Pengaturan disimpan
+        per lintasan.
+      </p>
+      <p>
+        Ini simulasi latihan. Respons motor, PID/LQR dan ADC merupakan perkiraan. Fan dan Gripper hanya
+        indikator. Excel memakai format LFM. Lihat{' '}
+        <a
+          className="underline"
+          href="https://robotics.ichibot.id/docs/ultimate-5-max"
+          target="_blank"
+          rel="noreferrer"
+        >
+          panduan Ultimate 5 Max
+        </a>{' '}
+        untuk perangkat fisik.
       </p>
     </>
   ),
@@ -375,7 +391,7 @@ function App() {
     setZoom(1)
     setPan({ x: 0, y: 0 })
     setFree(false)
-    useRobot.setState({ menu: false, cursor: 0, detail: null, pressed: '' })
+    useRobot.setState({ nav: home(), pressed: '' })
   }, [surface, track.id, track.selectedPlan, track.start, track.sensorConfig])
   const activeSteps = track.plans[track.selectedPlan].steps
   useLayoutEffect(() => {
@@ -384,6 +400,13 @@ function App() {
   useLayoutEffect(() => {
     if (program) controls.reset()
   }, [program])
+  useLayoutEffect(() => {
+    const current = useRobot.getState().sim
+    if (current.routeOffset !== null) return
+    const updated = { ...current }
+    odometry(updated, track.hardware, 0, 0)
+    controls.publish(updated)
+  }, [track.hardware])
   useEffect(() => {
     if (status === 'error')
       toast.error('Penyimpanan lokal gagal. Ekspor lintasan untuk menyimpan salinan.', { duration: 9000 })
@@ -455,8 +478,16 @@ function App() {
   function nudge(move: number, turn: number) {
     const angle = (sim.pose.heading * Math.PI) / 180
     const distance = move * (fine ? 1 : 8)
+    const yaw = (turn * (fine ? 1 : 10) * Math.PI) / 180
+    const measured = { ...sim }
+    odometry(
+      measured,
+      track.hardware,
+      distance * track.mmPerPx + yaw * 84,
+      distance * track.mmPerPx - yaw * 84,
+    )
     controls.publish({
-      ...sim,
+      ...measured,
       running: false,
       routeOffset: null,
       status: 'Jeda',
@@ -547,6 +578,7 @@ function App() {
                   pose={sim.pose}
                   sensors={sensors}
                   visited={sim.visited}
+                  trail={sim.trail}
                   zoom={zoom}
                   pan={
                     track.lane && sim.running && zoom > 1
@@ -587,6 +619,16 @@ function App() {
                       : undefined
                   }
                 />
+              )}
+              {sim.phase === 'Stop' && (
+                <div className="stop-result">
+                  <small>ROBOT STOP AT</small>
+                  <strong>{sim.elapsed.toFixed(2)} s</strong>P{track.plans[sim.activePlan]?.number} · I:
+                  {String(program ? sim.lastIndex : sim.index).padStart(3, '0')}
+                  <span style={{ color: sim.status === 'Selesai' ? '#39e8ac' : '#ff7988' }}>
+                    {sim.status === 'Selesai' ? 'Plan selesai' : sim.status}
+                  </span>
+                </div>
               )}
               {track.lane && zoom === 1 && (
                 <div className="lane-info">
@@ -734,7 +776,7 @@ function App() {
                 Index <b>i:{String(sim.index).padStart(3, '0')}</b>
               </span>
               <span>
-                Fase <b>{sim.running && program ? sim.phase : sim.status}</b>
+                Fase <b>{sim.running && program && !sim.motorTest ? sim.phase : sim.status}</b>
               </span>
               {program && sim.elapsed > 0 && (
                 <span>
@@ -742,6 +784,25 @@ function App() {
                 </span>
               )}
             </div>
+            {sim.routeOffset === null && (
+              <div className="telemetry odo">
+                <span>
+                  {track.hardware.mode} · P{track.plans[sim.activePlan]?.number}
+                </span>
+                <span>
+                  Enc L/R{' '}
+                  <b>
+                    {Math.round(sim.encL)} / {Math.round(sim.encR)}
+                  </b>
+                </span>
+                <span>
+                  Odo{' '}
+                  <b>
+                    {sim.odo.toFixed(1)} mm · {sim.angle.toFixed(1)}°
+                  </b>
+                </span>
+              </div>
+            )}
           </section>
           <section className="panel monitor">
             <Sensors />

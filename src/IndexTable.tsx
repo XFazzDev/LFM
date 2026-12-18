@@ -2,6 +2,12 @@ import { useState } from 'react'
 import { Button, Modal } from './ui'
 import {
   logic,
+  triggers,
+  delays,
+  timers,
+  stops,
+  pattern,
+  changeAction,
   motion,
   grippers,
   mirror,
@@ -28,10 +34,17 @@ const columns = {
   timerB: 'Timer B',
   line: 'Line',
   follow: 'Follow',
+  modeB: 'Mode B',
+  slot: 'Slot',
+  cal: 'CAL',
 }
 const keys = Object.keys(columns) as (keyof typeof columns)[]
 const options = {
-  trigger: ['Motion', 'If Line Sensor'],
+  trigger: triggers,
+  delayUnit: delays,
+  unitA: timers,
+  unitB: timers,
+  modeB: ['LOCK', 'FREE'],
   action: motion,
   logic,
   gripper: grippers,
@@ -49,6 +62,10 @@ const sizes = {
   speedB: [0, 255],
   timerB: [0, 99999],
   jump: [0, 150],
+  jumpPlan: [0, 99],
+  slot: [1, 5],
+  cal: [0, 4],
+  threshold: [0, 4095],
 }
 function maskText(mask: number) {
   return mask.toString(2).padStart(14, '0').replaceAll('0', '_').replaceAll('1', '■')
@@ -70,7 +87,17 @@ function RowEditor({
     return (
       <label key={key}>
         {label}
-        <select value={draft[key]} onChange={(e) => set({ ...draft, [key]: e.target.value })}>
+        <select
+          value={draft[key]}
+          onChange={(e) =>
+            set({
+              ...draft,
+              ...(key === 'action'
+                ? changeAction(e.target.value as Instruction['action'])
+                : { [key]: e.target.value }),
+            })
+          }
+        >
           {options[key].map((v) => (
             <option key={v}>{v}</option>
           ))}
@@ -106,7 +133,13 @@ function RowEditor({
       >
         {choice('trigger', 'Trigger')}
         {choice('action', 'Action')}
-        {draft.action === 'JUMP TO' && numeric('jump', 'Indeks tujuan')}
+        {draft.action === 'JUMP TO' && (
+          <>
+            {numeric('jumpPlan', 'Plan tujuan (0 = aktif)')}
+            {numeric('jump', 'Indeks tujuan')}
+          </>
+        )}
+        {draft.trigger.startsWith('A') && numeric('threshold', 'Ambang ADC (simulasi)')}
         {draft.trigger === 'If Line Sensor' && (
           <>
             {choice('logic', 'Logika')}
@@ -114,7 +147,7 @@ function RowEditor({
               Pola sensor
               <select
                 value={patterns.indexOf(draft.mask)}
-                onChange={(e) => set({ ...draft, mask: patterns[Number(e.target.value)] })}
+                onChange={(e) => set({ ...draft, ...pattern(Number(e.target.value)) })}
               >
                 <option value={-1} disabled>
                   Kustom
@@ -143,18 +176,22 @@ function RowEditor({
             </div>
           </>
         )}
-        {(['brake', 'delay', 'left', 'right', 'speedA', 'timerA', 'speedB', 'timerB', 'fan'] as const).map(
-          (key) =>
-            numeric(
-              key,
-              columns[key] +
-                (key === 'fan'
-                  ? ' (s)'
-                  : key === 'delay' || key === 'brake' || key.startsWith('timer')
-                    ? ' (ms)'
-                    : ''),
-            ),
-        )}
+        {numeric('brake', 'Brake (ms)')}
+        {numeric('fan', 'Fan (s)')}
+        {numeric('left', 'Left')}
+        {numeric('right', 'Right')}
+        {numeric('delay', 'Delay')}
+        {choice('delayUnit', 'Satuan Delay')}
+        {numeric('speedA', 'Speed A')}
+        {numeric('speedB', 'Speed B')}
+        {numeric('timerA', 'Timer A')}
+        {choice('unitA', 'Satuan A')}
+        {numeric('timerB', 'Timer B')}
+        {choice('unitB', 'Satuan B')}
+        {choice('modeB', 'Mode B')}
+        {numeric('slot', 'Slot kontrol (1–5)')}
+        {numeric('cal', 'CAL (0–4)')}
+        <small className="muted">Timer A/B · 1 angka = 2 ms. Delay · 1 angka = 1 ms.</small>
         {choice('gripper', 'Gripper')}
         {choice('line', 'Line')}
         {choice('follow', 'Follow')}
@@ -216,20 +253,47 @@ export function IndexTable({
           />
         </label>
         <label>
-          {markers(track).find((m) => m.id === origin)?.name} · Mulai i{' '}
+          Step
+          <select
+            value={program.stopPhase}
+            onChange={(e) => change({ ...program, stopPhase: e.target.value as Program['stopPhase'] })}
+          >
+            {stops.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          V{' '}
           <input
-            key={origin + (program.starts[origin] ?? 0)}
             type="number"
             min={0}
-            max={program.stop}
-            defaultValue={program.starts[origin] ?? 0}
+            max={255}
+            key={'v' + program.defaultSpeed}
+            defaultValue={program.defaultSpeed ?? 80}
             onBlur={(e) => {
-              if (e.target.value && e.target.validity.valid)
-                change({ ...program, starts: { ...program.starts, [origin]: e.target.valueAsNumber } })
-              else e.target.value = String(program.starts[origin] ?? 0)
+              if (e.target.validity.valid && e.target.value)
+                change({ ...program, defaultSpeed: e.target.valueAsNumber })
+              else e.target.value = String(program.defaultSpeed ?? 80)
             }}
           />
         </label>
+        {origin !== 'start' && (
+          <label>
+            {markers(track).find((m) => m.id === origin)?.name} · Run After{' '}
+            <input
+              type="number"
+              min={0}
+              max={149}
+              key={origin + program.starts[origin]}
+              defaultValue={Math.max(0, (program.starts[origin] ?? 1) - 1)}
+              onBlur={(e) => {
+                if (e.target.validity.valid && e.target.value)
+                  change({ ...program, starts: { ...program.starts, [origin]: e.target.valueAsNumber + 1 } })
+              }}
+            />
+          </label>
+        )}
         <span className="muted">Klik baris untuk mengedit</span>
       </div>
       <div className="overflow-auto plan-scroll">
@@ -252,7 +316,7 @@ export function IndexTable({
                 </td>
                 {keys.map((k) => (
                   <td key={k}>
-                    {k === 'trigger' && row.trigger !== 'Motion' ? (
+                    {k === 'trigger' && row.trigger === 'If Line Sensor' ? (
                       <>
                         {row.trigger}
                         <br />
@@ -265,8 +329,20 @@ export function IndexTable({
                     ) : (
                       row[k]
                     )}
-                    {k === 'action' && row.action === 'JUMP TO' ? ' ' + row.jump : ''}
-                    {k === 'delay' || k === 'brake' || k.startsWith('timer') ? ' ms' : ''}
+                    {k === 'action' && row.action === 'JUMP TO'
+                      ? ' ' + (row.jumpPlan ? 'P' + row.jumpPlan + ' ' : '') + 'i' + row.jump
+                      : ''}
+                    {k === 'trigger' && row.trigger.startsWith('A') ? ' ' + row.threshold : ''}
+                    {k === 'brake'
+                      ? ' ms'
+                      : k === 'delay'
+                        ? ' ' + row.delayUnit
+                        : k === 'timerA' || k === 'timerB'
+                          ? ' ' +
+                            { ms: '×2 ms', cm: 'cm', encL: 'encL', encR: 'encR' }[
+                              k === 'timerA' ? row.unitA : row.unitB
+                            ]
+                          : ''}
                   </td>
                 ))}
                 <td onClick={(e) => e.stopPropagation()}>

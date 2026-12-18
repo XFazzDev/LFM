@@ -1521,7 +1521,7 @@ main.wrap {
   font-size: 4.35cqw;
   overflow-wrap: anywhere;
 }
-.detail-screen h3 {
+.detail-screen .highlight {
   background: #edecff;
   color: #09090d;
 }
@@ -1530,7 +1530,7 @@ main.wrap {
   grid-template-columns: 1fr 1fr;
   border: 2px solid currentColor;
   text-align: left;
-  font-size: 4.25cqw;
+  font-size: 4.15cqw;
 }
 .detail-screen section > div {
   padding: 1cqw;
@@ -1732,4 +1732,80 @@ main.wrap {
 }
 .manual button:hover {
   background: #0284c7;
+}
+.firmware,
+.run-screen {
+  height: 53cqw;
+  font-size: 4.7cqw;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+.firmware h3 {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2cqw;
+  border-bottom: 1px solid #edecff;
+}
+.firmware > div {
+  display: flex;
+  justify-content: space-between;
+  padding-inline: 0.5cqw;
+  gap: 1cqw;
+}
+.firmware span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.firmware .highlight {
+  background: #edecff;
+  color: #09090d;
+}
+.main-icons > div {
+  flex-direction: column;
+  gap: 0;
+  margin-bottom: 1cqw;
+  padding-left: 2cqw;
+}
+.main-icons span:first-child {
+  font-size: 5.5cqw;
+  font-weight: bold;
+}
+.main-icons span:last-child {
+  font-size: 3.5cqw;
+}
+.run-screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  gap: 1.2cqw;
+}
+.stop-result {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  pointer-events: none;
+  top: 12%;
+  padding: 12px 22px;
+  border-radius: 12px;
+  background: #080b12e6;
+  color: white;
+  font: 14px monospace;
+}
+.stop-result strong {
+  font-size: 24px;
+}
+.stop-result small {
+  color: #becee5;
+  letter-spacing: 1.5px;
+}
+.odo {
+  font-size: 11px;
+  padding-top: 0;
+}
+.idx-settings select {
+  width: auto;
 }

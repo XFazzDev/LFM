@@ -11,6 +11,16 @@ function drawRobot(
   size: number,
 ) {
   ctx.save()
+  if (sensors.length === 14) {
+    ctx.strokeStyle = '#262935'
+    ctx.lineWidth = 4 * size
+    ctx.beginPath()
+    for (const i of [3, 10]) {
+      ctx.moveTo(pose.x, pose.y)
+      ctx.lineTo(sensors[i].x, sensors[i].y)
+    }
+    ctx.stroke()
+  }
   ctx.translate(pose.x, pose.y)
   ctx.rotate((pose.heading * Math.PI) / 180)
   ctx.scale(size, size)
@@ -119,6 +129,7 @@ export function render(
   zoom: number,
   pan: { x: number; y: number },
   editing: boolean,
+  trail: Trail = [],
 ) {
   const ctx = canvas.getContext('2d')!
   const ratio = canvas.width / WIDTH
@@ -135,7 +146,13 @@ export function render(
   } else ctx.drawImage(surface.canvas, 0, 0)
   ctx.globalCompositeOperation = 'source-over'
   if (track.id === 'technowars') decorateGates(ctx)
-  else if (!track.imageDataUrl) {
+  else if (track.id === 'zone') {
+    ctx.setLineDash([6, 4])
+    ctx.strokeStyle = '#ef334b'
+    ctx.lineWidth = 3
+    ctx.stroke(new Path2D('M474 480v36'))
+    ctx.setLineDash([])
+  } else if (!track.imageDataUrl) {
     ctx.fillStyle = '#b2aeaa80'
     for (let y = 10; y < HEIGHT; y += 20) {
       for (let x = 10; x < WIDTH; x += 20) ctx.fillRect(x, y, 1.7, 1.7)
@@ -192,15 +209,30 @@ export function render(
         }
       ctx.translate(-track.finish.x, -track.finish.y)
     }
-  } else if (track.id !== 'technowars' || editing) {
+  } else if (!['technowars', 'zone'].includes(track.id) || editing) {
     for (const cp of track.checkpoints) drawMarker(ctx, cp, cp.id, cp.name, visited.includes(cp.id))
     if (track.finish) drawMarker(ctx, track.finish, 'finish', 'FINISH', false)
     drawMarker(ctx, track.start, 'start', 'START', false)
   }
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1],
+      b = trail[i]
+    if (i === 1 || a.phase !== b.phase) {
+      if (i !== 1) ctx.stroke()
+      ctx.beginPath()
+      ctx.strokeStyle = b.phase === 'Action' ? '#ef233c' : b.phase === 'Speed B' ? '#f59e0b' : '#00c493'
+      ctx.lineWidth = 1.8
+      ctx.moveTo(a.x, a.y)
+    }
+    ctx.lineTo(b.x, b.y)
+    if (i === trail.length - 1) ctx.stroke()
+  }
   drawRobot(ctx, pose, sensors, editing, Math.min(1, track.sensorConfig.spacingPx / 4))
 }
 
+type Trail = { x: number; y: number; phase: string }[]
 type Props = {
+  trail?: Trail
   track: Track
   surface: Surface | null
   pose: Point
@@ -218,6 +250,7 @@ export default function TrackCanvas({
   pose,
   sensors,
   visited = [],
+  trail,
   zoom = 1,
   pan = { x: 0, y: 0 },
   editing = false,
@@ -228,8 +261,8 @@ export default function TrackCanvas({
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   useLayoutEffect(() => {
     if (surface && ref.current)
-      render(ref.current, surface, track, pose, sensors, visited, zoom, pan, editing)
-  }, [surface, track, pose, sensors, visited, zoom, pan, editing])
+      render(ref.current, surface, track, pose, sensors, visited, zoom, pan, editing, trail)
+  }, [surface, track, pose, sensors, visited, zoom, pan, editing, trail])
   function point(e: PointerEvent<HTMLCanvasElement>) {
     const rect = e.currentTarget.getBoundingClientRect()
     return {

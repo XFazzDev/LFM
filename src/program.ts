@@ -32,8 +32,12 @@ export const patterns = [
   ...Array.from({ length: 14 }, (_, i) => 1 << i),
 ]
 const integer = (max: number, min = 0) => z.number().int().min(min).max(max)
+export const triggers = ['Motion', 'If Line Sensor', 'A0 <', 'A0 >', 'A15 <', 'A15 >'] as const
+export const delays = ['ms', 'degree', 'encL', 'encR'] as const
+export const timers = ['ms', 'cm', 'encL', 'encR'] as const
+export const stops = ['Action', 'Speed A', 'Speed B'] as const
 export const instruction = z.object({
-  trigger: z.enum(['Motion', 'If Line Sensor']).default('Motion'),
+  trigger: z.enum(triggers).default('Motion'),
   mask: integer(16383).default(192),
   logic: z.enum(logic).default('OR'),
   action: z.enum(motion).default('FORWARD'),
@@ -50,9 +54,19 @@ export const instruction = z.object({
   timerB: integer(99999).default(0),
   line: z.enum(['BLACK', 'WHITE']).default('BLACK'),
   follow: z.enum(['CENTER', 'LEFT', 'RIGHT']).default('CENTER'),
+  threshold: integer(4095).default(2048),
+  jumpPlan: integer(99).default(0),
+  delayUnit: z.enum(delays).default('ms'),
+  unitA: z.enum(timers).default('ms'),
+  unitB: z.enum(timers).default('ms'),
+  modeB: z.enum(['LOCK', 'FREE']).default('LOCK'),
+  slot: integer(5, 1).default(3),
+  cal: integer(4).default(0),
 })
 export const programSchema = z.object({
   stop: integer(150),
+  stopPhase: z.enum(stops).default('Speed A'),
+  cpActions: z.record(z.string(), instruction).default({}),
   defaultSpeed: integer(255).optional(),
   rows: z.array(instruction).length(slots),
   starts: z.record(z.string(), integer(150)).default({}),
@@ -62,15 +76,18 @@ export type Program = z.infer<typeof programSchema>
 export function newProgram(speed = 80): Program {
   return {
     stop: 0,
+    stopPhase: 'Speed A',
+    cpActions: {},
+    defaultSpeed: speed,
     starts: {},
-    rows: Array.from({ length: slots }, () => instruction.parse({ speedA: speed })),
+    rows: Array.from({ length: slots }, () => instruction.parse({ speedA: speed, timerA: 250 })),
   }
 }
 export function matchesMask(row: Instruction, signals: boolean[]) {
   const bits = signals.reduce((bits, hit) => (bits << 1) | Number(hit), 0)
   if (row.logic === 'EQUAL') return bits === row.mask
   const shared = bits & row.mask
-  return row.logic === 'OR' ? !!shared : shared !== 0 && (shared & (shared - 1)) === 0
+  return row.logic === 'OR' ? !!shared : !!(shared & 0x3f80) && !!(shared & 127)
 }
 export function mirror(row: Instruction): Instruction {
   const mask = Number.parseInt(row.mask.toString(2).padStart(14, '0').split('').reverse().join(''), 2)
@@ -89,13 +106,17 @@ export function colorPlan(): Program {
   const program = newProgram()
   program.defaultSpeed = 80
   program.stop = 2
-  program.rows[0] = instruction.parse({ delay: 50, speedA: 90, timerA: 740 })
+  program.rows[0] = instruction.parse({ delay: 50, speedB: 10, speedA: 90, timerA: 740 })
   program.rows[1] = instruction.parse({
     trigger: 'If Line Sensor',
     mask: patterns[14],
     action: 'Turn LEFT',
     right: 150,
     delay: 120,
+    delayUnit: 'encR',
+    modeB: 'FREE',
+    timerB: 99999,
+    speedB: 100,
     speedA: 100,
     timerA: 260,
     line: 'WHITE',
@@ -109,6 +130,50 @@ export function colorPlan(): Program {
     right: 90,
     speedA: 120,
     timerA: 1160,
+    slot: 4,
   })
   return program
+}
+
+export function pattern(i: number): Pick<Instruction, 'mask' | 'logic'> {
+  return {
+    mask: patterns[i],
+    logic: [0, 20, 21].includes(i)
+      ? 'EQUAL'
+      : (i >= 1 && i <= 5) || (i >= 10 && i <= 12) || (i >= 17 && i <= 19)
+        ? 'XOR'
+        : 'OR',
+  }
+}
+export function changeAction(action: Instruction['action']): Partial<Instruction> {
+  const [left, right] = {
+    'Turn LEFT': [-100, 150],
+    'Turn RIGHT': [150, -100],
+    FORWARD: [90, 90],
+    BACKWARD: [-90, -90],
+    PAUSE: [0, 0],
+    'JUMP TO': [0, 0],
+  }[action]
+  return { action, left, right }
+}
+
+export function techCupSector(): Program {
+  const p = newProgram(35)
+  p.stop = 3
+  Object.assign(p.rows[0], { timerA: 31, unitA: 'cm' })
+  Object.assign(p.rows[1], {
+    action: 'Turn RIGHT',
+    left: 150,
+    right: -150,
+    delay: 125,
+    delayUnit: 'degree',
+    speedA: 25,
+    timerA: 26,
+    unitA: 'cm',
+  })
+  Object.assign(p.rows[2], { trigger: 'If Line Sensor', mask: 240, speedA: 35, timerA: 23, unitA: 'cm' })
+  p.stopPhase = 'Action'
+  Object.assign(p.rows[3], { left: 150, right: 150, delay: 244, delayUnit: 'encL', timerA: 0 })
+
+  return p
 }

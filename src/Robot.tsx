@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { screen } from './lcd'
 import { readPlan, download } from './workbook'
 import { memo } from 'react'
 import { toast } from 'sonner'
@@ -62,8 +64,41 @@ export function Sensors() {
 const icons = { UPL: ChevronUp, OKL: CornerDownLeft, DWNL: ChevronDown, UPR: Plus, OKR: Undo2, DWNR: Minus }
 const hints = [['↑'], ['↓'], ['Enter'], ['+', '→'], ['−', '←'], ['⌫', 'Esc']]
 export function Robot({ track, press }: { track: Track; press: (key: string, held?: boolean) => void }) {
-  const { menu, cursor, sim, sensors, pressed, detail } = useRobot()
+  const state = useRobot()
+  const { nav, sim, sensors, pressed } = state
+  const { cursor, page } = nav
+  const { title, rows } = screen(track, state)
+  const [ready, setReady] = useState(false)
+  const startTimer = useRef(0)
+  const repeat = useRef(0)
+  const latest = useRef(press)
+  latest.current = press
+  const first = Math.max(0, Math.min(cursor - 4, rows.length - 8))
+  useEffect(
+    () => () => {
+      window.clearTimeout(startTimer.current)
+      window.clearTimeout(repeat.current)
+    },
+    [],
+  )
+  function endRepeat() {
+    window.clearTimeout(repeat.current)
+  }
+  function startRepeat(key: string) {
+    if (!['UPR', 'DWNR', 'UPL', 'DWNL'].includes(key)) return
+    endRepeat()
+    function next() {
+      latest.current(key, true)
+      repeat.current = window.setTimeout(next, 100)
+    }
+    repeat.current = window.setTimeout(next, 500)
+  }
   const plan = track.plans[track.selectedPlan]
+  const row = plan.program?.rows[nav.index]
+  const selected = rows[cursor]?.label
+  const cell = (label: string, value: string | number) => (
+    <span className={selected === label ? 'highlight' : ''}>{value}</span>
+  )
   const stop = plan.steps.find((s) => s.action === 'Stop')
   const checkpoint = markers(track).find((p) => p.id === sim.checkpoint)
   const held = useRef<{ key: string; time: number } | null>(null)
@@ -72,8 +107,13 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
     if (held.current) return
     held.current = { key, time: performance.now() }
     useRobot.setState({ pressed: key })
+    if (key === 'OKR' && page === 'Home' && !sim.running)
+      startTimer.current = window.setTimeout(() => setReady(true), 600)
   }
   function cancel() {
+    endRepeat()
+    window.clearTimeout(startTimer.current)
+    setReady(false)
     held.current = null
     useRobot.setState({ pressed: '' })
   }
@@ -111,12 +151,18 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
       const key = keys.find((key) => bindings[key].includes(e.key))
       if (key) {
         e.preventDefault()
-        down(key)
+        if (!e.repeat) {
+          startRepeat(key)
+          down(key)
+        }
       }
     }
     function release(e: KeyboardEvent) {
       const key = keys.find((k) => bindings[k].includes(e.key))
-      if (key) up(key)
+      if (key) {
+        endRepeat()
+        up(key)
+      }
     }
     window.addEventListener('keydown', handle)
     window.addEventListener('keyup', release)
@@ -141,10 +187,12 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
               onPointerDown={(e) => {
                 if (e.button === 0) {
                   e.currentTarget.setPointerCapture(e.pointerId)
+                  startRepeat(name)
                   down(name)
                 }
               }}
               onPointerUp={(e) => {
+                endRepeat()
                 up(name)
                 e.currentTarget.blur()
               }}
@@ -175,14 +223,111 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
         {column('L')}
         <div className="lcd-well">
           <div className="lcd" aria-label="LCD robot">
-            {detail !== null ? (
-              <Details plan={plan} index={detail} />
+            {ready || sim.running ? (
+              <div className="run-screen">
+                <b>{ready ? 'Ready to go' : sim.motorTest ? 'Motor Testing Process' : 'Running...'}</b>
+                <div>{sim.elapsed.toFixed(2)} s</div>
+                <div>
+                  P{track.plans[sim.activePlan]?.number} I:{String(sim.index).padStart(3, '0')}
+                </div>
+                <div>
+                  {sim.motorTest
+                    ? track.hardware.testMode
+                    : sim.phase + ' · ' + (sim.inverted ? 'W' : 'B') + sim.cal}{' '}
+                </div>
+                <div>
+                  {Math.round(sim.encL)} / {Math.round(sim.encR)}
+                </div>
+                <div className="lcd-graph">
+                  {sensors.map((v, i) => (
+                    <b key={i} className={v.active ? 'detect' : ''} />
+                  ))}
+                </div>
+              </div>
+            ) : page === 'Index' && row && track.hardware.display === 'Expert' ? (
+              <div className="detail-screen">
+                <h3 className={highlight(0)}>{title}</h3>
+                <div>
+                  {row.trigger === 'If Line Sensor' ? (
+                    <>
+                      {cell('Trigger', 'T')} {cell('Pattern', row.mask.toString(2).padStart(14, '0'))}{' '}
+                      {cell('Logic', row.logic)}
+                    </>
+                  ) : row.trigger === 'Motion' ? (
+                    cell('Trigger', 'Motion/Direct')
+                  ) : (
+                    <>
+                      {cell('Trigger', row.trigger)} {cell('ADC', row.threshold)}
+                    </>
+                  )}
+                </div>
+                <section>
+                  <div>
+                    {cell('Action', row.action)}
+                    <br />
+                    {row.action === 'JUMP TO' ? (
+                      <>
+                        {cell('Plan', 'P' + (row.jumpPlan || plan.number))} → {cell('Index', row.jump)}
+                        <br />
+                        <br />
+                        <br />
+                      </>
+                    ) : (
+                      <>
+                        {cell('Brake', 'B ' + row.brake)}
+                        <br />
+                        {cell('Left', 'L ' + row.left)}
+                        <br />
+                        {cell('Right', 'R ' + row.right)}
+                        <br />
+                      </>
+                    )}
+                    {cell('Delay', 'D ' + row.delay)}
+                    {cell('Unit', row.delayUnit === 'degree' ? '°' : row.delayUnit)}
+                    <br />
+                    {cell('Gripper', row.gripper)}
+                    <br />
+                    {cell('Fan', 'FAN ' + (row.fan ? row.fan + 's' : 'OFF'))}
+                  </div>
+                  <div>
+                    {cell('Speed A', 'SA ' + row.speedA)}
+                    <br />
+                    {cell('Timer A', 't ' + row.timerA)}
+                    {cell('Unit A', row.unitA === 'ms' ? '×2ms' : row.unitA)}
+                    <br />
+                    {cell('Line', row.line)} {cell('CAL', 'C' + row.cal)}
+                    <br />
+                    {cell('Follow', 'F.' + row.follow)}
+                    <br />
+                    {cell('Speed B', 'SB ' + row.speedB)} {cell('Mode B', row.modeB)}
+                    <br />
+                    {cell('Timer B', 't ' + row.timerB)}
+                    {cell('Unit B', row.unitB === 'ms' ? '×2ms' : row.unitB)}
+                    <br />
+                    {cell(track.hardware.mode, track.hardware.mode + ' ' + row.slot)}{' '}
+                    {cell('Advance index', '...')} {cell('Back', '↩')}
+                  </div>
+                </section>
+              </div>
+            ) : page !== 'Home' ? (
+              <div className={'firmware ' + (page === 'MAIN MENU' ? 'main-icons' : '')}>
+                <h3>
+                  {title}
+                  <small>{cursor + 1}</small>
+                </h3>
+                {rows.slice(first, first + 8).map((r, i) => (
+                  <div className={highlight(first + i)} key={i}>
+                    <span>{r.label}</span>
+                    <span>{r.value}</span>
+                  </div>
+                ))}
+              </div>
             ) : (
               <>
                 <div className="lcd-status">
                   <Bot />
 
-                  <span>ULTIMATE 5 MAX</span>
+                  <span className="truncate">{track.hardware.name}</span>
                   <span className="ml-auto">12.0V</span>
                   <BatteryFull />
                 </div>
@@ -191,44 +336,27 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
                     <b key={i} className={s.active ? 'detect' : ''} />
                   ))}
                 </div>
-                <div className="plan-title">{plan.name}</div>
-                {menu ? (
-                  <div className="lcd-menu">
-                    <h3>MAIN MENU</h3>
-                    {[
-                      'Set plan',
-                      sim.running ? 'Jeda' : 'Jalankan',
-                      'Reset',
-                      'Calibrate',
-                      'Check Sensor',
-                      'Advance',
-                    ]
-                      .slice(3 * Math.floor(cursor / 3), 3 * Math.floor(cursor / 3) + 3)
-                      .map((item, i) => (
-                        <div key={item} className={highlight(i + 3 * Math.floor(cursor / 3))}>
-                          {item}
-                        </div>
-                      ))}
+                <div className="plan-title">{cursor === 0 ? plan.name : rows[cursor]?.label}</div>
+                <div className="lcd-menu">
+                  <h3 className={highlight(0)}>SET PLAN {plan.number}</h3>
+                  <div className={highlight(1)}>
+                    {sim.elapsed && cursor !== 1
+                      ? sim.status + ' i:' + String(sim.index).padStart(3, '0')
+                      : 'Stop i:' +
+                        (plan.program || stop
+                          ? String(plan.program?.stop ?? stop!.index).padStart(3, '0')
+                          : '---') +
+                        ' ' +
+                        (plan.program?.stopPhase.toUpperCase() ?? 'SPEED A')}
                   </div>
-                ) : (
-                  <div className="lcd-menu">
-                    <h3 className={highlight(0)}>SET PLAN {plan.number}</h3>
-                    <div className={highlight(1)}>
-                      {sim.elapsed && cursor !== 1
-                        ? sim.status + ' i:' + String(sim.index).padStart(3, '0')
-                        : 'Stop i:' +
-                          (plan.program || stop
-                            ? String(plan.program?.stop ?? stop!.index).padStart(3, '0')
-                            : '---') +
-                          ' SPEED A'}
+                  <div className={highlight(2)}>Checkpoint {checkpoint?.name.toUpperCase()}</div>
+                  <footer>
+                    <div className={highlight(3)}>to MAIN MENU</div>
+                    <div className={highlight(4)}>
+                      V:{String(plan.program?.defaultSpeed ?? sim.speed).padStart(3, '0')}
                     </div>
-                    <div className={highlight(2)}>Checkpoint {checkpoint?.name.toUpperCase()}</div>
-                    <footer>
-                      <div className={highlight(3)}>to MAIN MENU</div>
-                      <div className={highlight(4)}>V:{String(sim.speed).padStart(3, '0')}</div>
-                    </footer>
-                  </div>
-                )}
+                  </footer>
+                </div>
               </>
             )}
           </div>
@@ -247,71 +375,17 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
         ))}
       </div>
       <div className="key-guide">
-        {detail !== null ? (
-          '↑ ↓ pilih indeks · OKR kembali'
-        ) : (
+        {page === 'Home' ? (
           <>
-            Tahan <b>OKR</b> lalu lepas untuk mulai atau jeda. Tahan <b>OKL</b> di SET PLAN untuk detail
-            indeks.
+            Tahan <b>OKR</b> sampai Ready to go, lepas untuk mulai. <b>OKL</b> masuk · ↑ ↓ pilih · + − ubah.
           </>
+        ) : page === 'Index' ? (
+          '+ − indeks atau nilai · ↓ edit · Tahan OKL untuk Advance index · OKR kembali'
+        ) : (
+          '↑ ↓ pilih · + − ubah · OKL masuk · OKR kembali'
         )}
       </div>
     </>
-  )
-}
-
-function Details({ plan, index }: { plan: Plan; index: number }) {
-  const row = plan.program?.rows[index]
-  const step = plan.steps[index]
-  return (
-    <div className="detail-screen">
-      <h3>
-        SET P{plan.number} – I:{String(row ? index : (step?.index ?? 0)).padStart(3, '0')}
-      </h3>
-      {row ? (
-        <>
-          <div>
-            {row.trigger === 'Motion'
-              ? 'Motion/Direct'
-              : row.mask.toString(2).padStart(14, '0') + ' ' + row.logic}
-          </div>
-          <section>
-            <div>
-              {row.action}
-              <br />B {row.brake}
-              <br />L {row.left}
-              <br />R {row.right}
-              <br />D {row.delay}ms
-              <br />
-              {row.gripper}
-              <br />
-              FAN {row.fan ? row.fan + 's' : 'OFF'}
-            </div>
-            <div>
-              SA {row.speedA}
-              <br />t {row.timerA}ms
-              <br />
-              {row.line}
-              <br />
-              F.{row.follow}
-              <br />
-              SB {row.speedB}
-              <br />t {row.timerB}ms
-              <br />→ {row.action === 'JUMP TO' ? row.jump : '—'}
-            </div>
-          </section>
-        </>
-      ) : (
-        step && (
-          <>
-            <div>{step.action}</div>
-            <div>V {step.speed}</div>
-            <div>Sensor {step.condition}</div>
-            <div>{step.checkpoint}</div>
-          </>
-        )
-      )}
-    </div>
   )
 }
 
