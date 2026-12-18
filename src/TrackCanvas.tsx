@@ -1,3 +1,4 @@
+import { decorateGates } from './technowars'
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { HEIGHT, WIDTH, clamp, type Point, type Track } from './model'
 import { type Sensor, type Surface } from './engine'
@@ -48,7 +49,7 @@ function drawRobot(
     ctx.lineWidth = 6 * size
     ctx.beginPath()
     ctx.moveTo(sensors[0].x, sensors[0].y)
-    ctx.lineTo(sensors[13].x, sensors[13].y)
+    for (const sensor of sensors) ctx.lineTo(sensor.x, sensor.y)
     ctx.stroke()
   }
   for (const sensor of sensors) {
@@ -133,7 +134,8 @@ export function render(
     ctx.drawImage(surface.preview, 0, (HEIGHT - height) / 2, WIDTH, height)
   } else ctx.drawImage(surface.canvas, 0, 0)
   ctx.globalCompositeOperation = 'source-over'
-  if (!track.imageDataUrl) {
+  if (track.id === 'technowars') decorateGates(ctx)
+  else if (!track.imageDataUrl) {
     ctx.fillStyle = '#b2aeaa80'
     for (let y = 10; y < HEIGHT; y += 20) {
       for (let x = 10; x < WIDTH; x += 20) ctx.fillRect(x, y, 1.7, 1.7)
@@ -190,12 +192,12 @@ export function render(
         }
       ctx.translate(-track.finish.x, -track.finish.y)
     }
-  } else {
+  } else if (track.id !== 'technowars' || editing) {
     for (const cp of track.checkpoints) drawMarker(ctx, cp, cp.id, cp.name, visited.includes(cp.id))
     if (track.finish) drawMarker(ctx, track.finish, 'finish', 'FINISH', false)
     drawMarker(ctx, track.start, 'start', 'START', false)
   }
-  drawRobot(ctx, pose, sensors, editing, Math.min(1, track.sensorConfig.forwardPx / 22 + 0.05))
+  drawRobot(ctx, pose, sensors, editing, Math.min(1, track.sensorConfig.spacingPx / 4))
 }
 
 type Props = {

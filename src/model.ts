@@ -1,3 +1,4 @@
+import { colorPlan, newProgram, programSchema } from './program'
 import { z } from 'zod'
 import { create } from 'zustand'
 import { get, set } from 'idb-keyval'
@@ -40,6 +41,7 @@ const processing = z.object({
   offsetY: z.number().min(-HEIGHT).max(HEIGHT).default(0),
 })
 const sensorConfig = z.object({
+  curved: z.boolean().default(false),
   count: z.literal(robotProfile.sensors).default(robotProfile.sensors),
   spacingPx: z.number().min(1).max(20).default(5),
   widthPx: z.number().min(1).max(12).default(3),
@@ -56,7 +58,12 @@ const step = z.object({
   condition: z.enum(conditions),
   direction: z.enum(['Kiri', 'Kanan']).default('Kanan'),
 })
-const plan = z.object({ number: z.number().int().positive(), name, steps: z.array(step).max(1000) })
+export const planSchema = z.object({
+  program: programSchema.optional(),
+  number: z.number().int().positive(),
+  name,
+  steps: z.array(step).max(1000),
+})
 const schema = z.object({
   name,
   lane: z.enum(['red', 'blue']).optional(),
@@ -67,11 +74,11 @@ const schema = z.object({
   start: point,
   finish: point.nullable().default(null),
   checkpoints: z.array(checkpoint).max(100).default([]),
-  plans: z.array(plan).min(1).max(99).optional(),
+  plans: z.array(planSchema).min(1).max(99).optional(),
   selectedPlan: z.number().int().optional(),
 })
 export type Step = z.infer<typeof step>
-export type Plan = z.infer<typeof plan>
+export type Plan = z.infer<typeof planSchema>
 export type Track = Omit<z.infer<typeof schema>, 'plans' | 'selectedPlan'> & {
   id: string
   thumbnail: string
@@ -141,7 +148,7 @@ export function markers(track: Track): Checkpoint[] {
 }
 
 function circuit(simple: boolean): Track {
-  const track = blankTrack('', simple ? 'Sprint Oval' : 'Technowars 5')
+  const track = blankTrack('', simple ? 'Oval Latihan' : 'Sirkuit latihan')
   track.builtin = true
   track.id = simple ? 'oval' : 'tech5'
   track.start = { x: 190, y: 558, heading: 0 }
@@ -160,8 +167,26 @@ function circuit(simple: boolean): Track {
     newPlan(track, 3, 'Uji sensor', 45),
     preset,
   ]
+  if (simple) {
+    track.plans[0] = newPlan(track, 1, 'Oval ikut garis', 90)
+    track.sensorConfig.curved = true
+  }
   track.selectedPlan = simple ? 0 : 3
   return track
+}
+function technowars() {
+  const t = blankTrack('', 'Technowars 5')
+  t.id = 'technowars'
+  t.builtin = true
+  t.start = { x: 269.6, y: 604.35, heading: 270 }
+  t.finish = { x: 319, y: 54, heading: 270 }
+  t.sensorConfig = sensorConfig.parse({ spacingPx: 1.5, widthPx: 1, forwardPx: 26, curved: true })
+  t.plans = [
+    newPlan(t, 1, 'Ikuti sensor', 60),
+    { number: 4, name: 'Ganti warna garis', steps: [], program: colorPlan() },
+  ]
+  t.selectedPlan = 1
+  return t
 }
 function techCup(lane: Lane): Track {
   const track = blankTrack(techCupImage, 'TechCup Season 1 · ' + (lane === 'red' ? 'Merah' : 'Biru'))
@@ -173,12 +198,27 @@ function techCup(lane: Lane): Track {
   track.checkpoints = route.slice(1, -1)
   track.finish = route.at(-1)!
   // Simulation pixels at 800 px per 6 m of track, adjustable in the editor.
-  track.sensorConfig = sensorConfig.parse({ spacingPx: 1.5, widthPx: 1, forwardPx: 10 })
+  track.sensorConfig = sensorConfig.parse({ spacingPx: 1.5, widthPx: 1, forwardPx: 19, curved: true })
   track.plans = [newPlan(track, 1, 'Rute panduan', 45), newPlan(track, 2, 'Ikuti sensor', 35)]
   return track
 }
-const defaults = [techCup('red'), techCup('blue'), circuit(false), circuit(true)]
-type Project = { tracks: Track[]; active: string }
+function upgrade(t: Track): Track {
+  if (t.builtin && t.id === 'tech5' && t.name === 'Technowars 5') t = { ...t, name: 'Sirkuit latihan' }
+  if (t.builtin && t.id === 'oval' && t.name === 'Sprint Oval') t = { ...t, name: 'Oval Latihan' }
+  if (t.builtin && t.sensorConfig.curved === undefined)
+    t = {
+      ...t,
+      sensorConfig: { ...t.sensorConfig, curved: true, forwardPx: t.lane ? 19 : t.sensorConfig.forwardPx },
+    }
+  if (t.lane && t.builtin && !t.plans.some((p) => p.number === 3))
+    t = {
+      ...t,
+      plans: [...t.plans, { number: 3, name: 'Latihan indeks', steps: [], program: newProgram(35) }],
+    }
+  return t
+}
+const defaults = [techCup('red'), techCup('blue'), technowars(), circuit(true), circuit(false)].map(upgrade)
+type Project = { tracks: Track[]; active: string; savedAt?: number }
 type Library = Project & {
   status: 'loading' | 'ready' | 'saving' | 'error'
   save: (track: Track) => void
@@ -186,18 +226,66 @@ type Library = Project & {
   remove: (id: string) => void
 }
 const projectKey = 'lfm-project-v1'
+// A reload can interrupt an IndexedDB write after the new plan is visible.
+// Keep a short-lived, per-tab copy of pending edits without duplicating image data.
+const pendingKey = projectKey + '-pending'
+function pending(project: Project | null, previous?: Project) {
+  try {
+    if (!project) {
+      sessionStorage.removeItem(pendingKey)
+      return
+    }
+    const tracks = project.tracks.map((t) => {
+      const known = previous?.tracks.find((p) => p.id === t.id)
+      if (t.builtin || known?.imageDataUrl === t.imageDataUrl) {
+        const { imageDataUrl, thumbnail, ...config } = t
+        return config
+      }
+      return t
+    })
+    sessionStorage.setItem(pendingKey, JSON.stringify({ ...project, tracks }))
+  } catch {
+    // Restricted storage and large images still use IndexedDB.
+    try {
+      sessionStorage.removeItem(pendingKey)
+    } catch {
+      /* unavailable */
+    }
+  }
+}
+function recover(project: Project) {
+  try {
+    const raw = sessionStorage.getItem(pendingKey)
+    if (!raw) return
+    const copy = JSON.parse(raw) as Project
+    if (!copy.savedAt || copy.savedAt <= (project.savedAt ?? 0)) return
+    const tracks = copy.tracks.map((t) => ({ ...project.tracks.find((old) => old.id === t.id), ...t }))
+    if (tracks.some((t) => typeof t.imageDataUrl !== 'string') || !tracks.some((t) => t.id === copy.active))
+      return
+    return { ...copy, tracks }
+  } catch {
+    return
+  }
+}
+let persisted: Project | undefined
 let revision = 0
 let loaded = false
 export const useLibrary = create<Library>((update, read) => {
   function commit(project: Project) {
     const current = ++revision
+    project.savedAt = Math.max(Date.now(), (read().savedAt ?? 0) + 1)
+    if (loaded) pending(project, persisted)
     update({ ...project, status: 'saving' })
     const finish = (status: Library['status']) => {
       if (current === revision) update({ status })
     }
     if (!loaded) return finish('error')
     set(projectKey, project).then(
-      () => finish('ready'),
+      () => {
+        persisted = project
+        if (current === revision) pending(null)
+        finish('ready')
+      },
       () => finish('error'),
     )
   }
@@ -220,8 +308,12 @@ export const useLibrary = create<Library>((update, read) => {
 get<Project>(projectKey)
   .then((project) => {
     loaded = true
-    const tracks = defaults.map((t) => project?.tracks.find((saved) => saved.id === t.id) ?? t)
+    const tracks = defaults.map((t) => project?.tracks.find((saved) => saved.id === t.id) ?? t).map(upgrade)
     const custom = project?.tracks.filter((t) => !t.builtin) ?? []
-    useLibrary.setState({ ...project, tracks: [...tracks, ...custom], status: 'ready' })
+    persisted = { active: defaults[0].id, ...project, tracks: [...tracks, ...custom] }
+    const recovered = recover(persisted)
+    useLibrary.setState({ ...(recovered ?? persisted), status: 'ready' })
+    if (recovered) useLibrary.getState().select(recovered.active)
+    else pending(null)
   })
   .catch(() => useLibrary.setState({ status: 'error' }))

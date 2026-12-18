@@ -1,0 +1,173 @@
+{
+  "source": "https://robotics.ichibot.id/simulator",
+  "observed": {
+    "initial": [
+      "Oval Latihan",
+      "P1 Oval ikut garis",
+      "ST Start"
+    ],
+    "tracksSeen": [
+      "Oval Latihan",
+      "Siku 90° dan Persimpangan",
+      "Zona Warna Terbalik",
+      "Technowars 5",
+      "KRPY Track 1",
+      "KRPY Track 2"
+    ],
+    "speedFactors": [
+      0.1,
+      0.25,
+      0.5,
+      1,
+      2
+    ],
+    "startSignals": {
+      "Oval": [
+        8,
+        7
+      ],
+      "Technowars 5": [
+        12,
+        8,
+        7,
+        3
+      ]
+    },
+    "P4": {
+      "stopIndex": 2,
+      "defaultSpeed": 80,
+      "observedRows": [
+        {
+          "action": "FORWARD",
+          "delayMs": 50,
+          "speedA": 90,
+          "timerA": 740
+        },
+        {
+          "action": "Turn LEFT",
+          "mask": 14,
+          "logic": "OR",
+          "delay": 120,
+          "units": "encR",
+          "speedA": 100,
+          "timerA": 260
+        },
+        {
+          "action": "FORWARD",
+          "mask": 4,
+          "logic": "XOR",
+          "delayMs": 30,
+          "speedA": 120,
+          "timerA": 1160
+        }
+      ]
+    }
+  },
+  "publicClientMetadata": {
+    "columns": [
+      {
+        "label": "Index",
+        "key": "indexNo"
+      },
+      {
+        "label": "Trigger",
+        "key": "trigger"
+      },
+      {
+        "label": "Action",
+        "key": "ACT"
+      },
+      {
+        "label": "Break",
+        "key": "B",
+        "min": 0,
+        "max": 99
+      },
+      {
+        "label": "Delay",
+        "key": "D",
+        "min": 0,
+        "max": 9999
+      },
+      {
+        "label": "Left",
+        "key": "L",
+        "min": -255,
+        "max": 255
+      },
+      {
+        "label": "Right",
+        "key": "R",
+        "min": -255,
+        "max": 255
+      },
+      {
+        "label": "Fan",
+        "key": "fan_status"
+      },
+      {
+        "label": "Gripper",
+        "key": "gripper_status"
+      },
+      {
+        "label": "Speed A",
+        "key": "SA",
+        "min": 0,
+        "max": 255
+      },
+      {
+        "label": "Timer A",
+        "key": "TA",
+        "min": 0,
+        "max": 99999
+      },
+      {
+        "label": "Speed B",
+        "key": "SB",
+        "min": 0,
+        "max": 255
+      },
+      {
+        "label": "Timer B",
+        "key": "TB",
+        "min": 0,
+        "max": 99999
+      },
+      {
+        "label": "Line",
+        "key": "line_color"
+      },
+      {
+        "label": "PID",
+        "key": "PID_NUM"
+      },
+      {
+        "label": "CAL",
+        "key": "NUM_CAL"
+      }
+    ],
+    "limits": {
+      "NUM_PLANS": 9,
+      "NUM_SENSOR": 14,
+      "MAX_NUM_CP": 10,
+      "INDEX_PER_PLAN": 151,
+      "PLAN_NAME_MAX": 20,
+      "NUM_PID": 5
+    },
+    "lcdGroups": [
+      "CALIBRATE",
+      "HARDWARE",
+      "ADVANCE",
+      "MORE SETTING",
+      "Check Sensor",
+      "Mirror Plan",
+      "Test Mode",
+      "Robot Name",
+      "Buzzer",
+      "Run Control",
+      "Motor DC",
+      "Encoder"
+    ],
+    "maskCount": 37
+  }
+}

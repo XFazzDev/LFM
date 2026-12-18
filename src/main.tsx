@@ -61,7 +61,7 @@ const info = {
   'Event Update': (
     <>
       <h3>Latihan kompetisi</h3>
-      <p>Belum ada agenda baru. Pilih Technowars 5 untuk mencoba lintasan latihan dengan empat checkpoint.</p>
+      <p>Belum ada agenda baru. Pilih TechCup Season 1 untuk berlatih pada jalur merah atau biru.</p>
     </>
   ),
   Docs: (
@@ -75,7 +75,7 @@ const info = {
       <h3>Mode latihan</h3>
       <p>
         Pilih lintasan, plan, dan posisi awal. Jalankan simulasi atau gunakan Langkah untuk maju 0,1 detik.
-        Aktifkan Pindah robot untuk menempatkannya di titik lain.
+        Aktifkan Free Move untuk menempatkannya di titik lain.
       </p>
       <h3>Kalibrasi</h3>
       <p>
@@ -85,10 +85,25 @@ const info = {
       </p>
       <h3>Keypad</h3>
       <p>
-        ↑ ↓ memilih baris, Enter melanjutkan pilihan. Gunakan + atau − untuk mengubah plan, indeks Stop,
-        checkpoint, dan kecepatan V. Esc membuka menu utama atau kembali.
+        ↑ ↓ memilih baris, Enter melanjutkan pilihan. Pada SET PLAN indeks, ↓ membuka detail dan Enter memilih
+        Stop. Gunakan + atau − untuk mengubah plan, indeks Stop, checkpoint, dan kecepatan V. Esc membuka menu
+        utama atau kembali.
       </p>
-      <h3>Tabel plan</h3>
+      <h3>Mode indeks</h3>
+      <p>
+        Gunakan P3 pada TechCup, P4 pada Technowars, atau buat Plan indeks di Tabel plan. Klik baris untuk
+        menyuntingnya. Atur Stop at untuk menentukan indeks terakhir dan Mulai i untuk posisi awal pilihan.
+        Tekan lama OKL pada SET PLAN untuk meninjau indeks dan OKR untuk kembali. Tahan OKR lalu lepas untuk
+        mulai atau jeda.
+      </p>
+      <p>
+        Motion langsung menjalankan aksi. If Line Sensor menunggu pola pada garis hitam. OR memerlukan
+        setidaknya satu sensor yang dipilih, XOR tepat satu, EQUAL harus sama. Break menunggu, Delay
+        menggerakkan motor, lalu timer A dan B mengatur durasi mengikuti garis. JUMP TO melompat dalam plan
+        ini. Semua durasi memakai ms kecuali Fan. Fan dan Gripper hanya indikator. Excel menggunakan format
+        LFM dan diimpor sebagai plan baru.
+      </p>
+      <h3>Tabel plan penanda</h3>
       <p>
         Di setiap marker, robot menjalankan aturan pertama dengan kondisi sensor yang sesuai. Line mengikuti
         garis, Stop menjeda, Turn membelok 90°, dan Color membalik warna yang diikuti. Indeks menandai langkah
@@ -318,7 +333,8 @@ function Tool({
 }
 function time(sec: number) {
   const pad = (n: number) => String(Math.floor(n)).padStart(2, '0')
-  return pad(sec / 60) + ':' + pad(sec % 60) + '.' + pad((sec * 100) % 100)
+  const ticks = Math.round(sec * 100)
+  return pad(ticks / 6000) + ':' + pad((ticks / 100) % 60) + '.' + pad(ticks % 100)
 }
 function App() {
   const { tracks, active, status, save, select } = useLibrary()
@@ -338,6 +354,9 @@ function App() {
   const [editing, setEditing] = useState<Track>()
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [rate, setRate] = useState(1)
+  const program = track.plans[track.selectedPlan].program
+  const [fine, setFine] = useState(false)
   const [free, setFree] = useState(false)
   const [full, setFull] = useState(false)
   const notifySave = useRef(false)
@@ -356,12 +375,15 @@ function App() {
     setZoom(1)
     setPan({ x: 0, y: 0 })
     setFree(false)
-    useRobot.setState({ menu: false, cursor: 0 })
+    useRobot.setState({ menu: false, cursor: 0, detail: null, pressed: '' })
   }, [surface, track.id, track.selectedPlan, track.start, track.sensorConfig])
   const activeSteps = track.plans[track.selectedPlan].steps
   useLayoutEffect(() => {
     if (useRobot.getState().sim.elapsed === 0 && !useRobot.getState().sim.running) controls.reset()
   }, [activeSteps])
+  useLayoutEffect(() => {
+    if (program) controls.reset()
+  }, [program])
   useEffect(() => {
     if (status === 'error')
       toast.error('Penyimpanan lokal gagal. Ekspor lintasan untuk menyimpan salinan.', { duration: 9000 })
@@ -378,12 +400,12 @@ function App() {
     function render(now: number) {
       const dt = Math.min(0.08, (now - last) / 1000)
       last = now
-      if (dt > 0 && useRobot.getState().sim.running) controls.tick(dt)
+      if (dt > 0 && useRobot.getState().sim.running) controls.tick(dt * rate)
       frame = requestAnimationFrame(render)
     }
     frame = requestAnimationFrame(render)
     return () => cancelAnimationFrame(frame)
-  }, [controls, sim.running])
+  }, [controls, sim.running, rate])
   useEffect(() => {
     function sync() {
       setFull(!!document.fullscreenElement)
@@ -430,6 +452,31 @@ function App() {
       y: clamp(old.y, -HEIGHT * limit, HEIGHT * limit),
     }))
   }
+  function nudge(move: number, turn: number) {
+    const angle = (sim.pose.heading * Math.PI) / 180
+    const distance = move * (fine ? 1 : 8)
+    controls.publish({
+      ...sim,
+      running: false,
+      routeOffset: null,
+      status: 'Jeda',
+      visited: [],
+      pose: {
+        x: clamp(sim.pose.x + distance * Math.cos(angle), 0, WIDTH - 1),
+        y: clamp(sim.pose.y + distance * Math.sin(angle), 0, HEIGHT - 1),
+        heading: (sim.pose.heading + turn * (fine ? 1 : 10) + 360) % 360,
+      },
+    })
+  }
+  function keypad(key: string, held?: boolean) {
+    const command = controls.press(key, held)
+    if (command === 'calibrate') show('calibrate')
+    if (command === 'plan') setView('plan')
+    if (command === 'sensor') {
+      if (sim.running) controls.toggle()
+      setFree(true)
+    }
+  }
   const origins = markers(track).filter((p) => p.id !== 'finish')
   if (status === 'loading') return <main className="p-8">Membuka lintasan…</main>
   return (
@@ -472,7 +519,7 @@ function App() {
             {full ? <Minimize size={19} /> : <Maximize size={19} />}
           </Button>
         </section>
-        <div className="workspace">
+        <div className={'workspace ' + view}>
           <section className="panel map-panel">
             <div className="map-title flex items-center">
               <MapIcon size={18} />
@@ -492,7 +539,7 @@ function App() {
                 <Download size={17} />
               </Tool>
             </div>
-            <div className="paper">
+            <div className={track.id === 'technowars' ? 'paper portrait' : 'paper'}>
               {surface && (
                 <TrackCanvas
                   surface={surface}
@@ -563,17 +610,7 @@ function App() {
                   </span>
                 </div>
               )}
-              <div className="zoom">
-                <Tool label="Perbesar" onClick={() => updateZoom(zoom + 0.25)}>
-                  <Plus />
-                </Tool>
-                <Tool label="Ukuran asli" onClick={() => updateZoom(1)}>
-                  <Scan />
-                </Tool>
-                <Tool label="Perkecil" onClick={() => updateZoom(zoom - 0.25)}>
-                  <Minus />
-                </Tool>
-              </div>
+
               {free && (
                 <div className="free-hint">
                   Klik atau seret ·{' '}
@@ -582,9 +619,13 @@ function App() {
                     type="range"
                     min={0}
                     max={359}
-                    value={sim.pose.heading}
+                    value={(sim.pose.heading + 360) % 360}
                     onChange={(e) =>
-                      controls.publish({ ...sim, pose: { ...sim.pose, heading: e.target.valueAsNumber } })
+                      controls.publish({
+                        ...sim,
+                        routeOffset: null,
+                        pose: { ...sim.pose, heading: e.target.valueAsNumber },
+                      })
                     }
                   />
                 </div>
@@ -620,36 +661,93 @@ function App() {
               >
                 <StepForward />
               </Tool>
-              <Tool
-                label="Reset"
+              <Button
+                variant="ghost"
+                aria-label="Reset"
                 onClick={() => {
                   controls.reset()
                   setFree(false)
                 }}
               >
-                <RotateCcw />
-              </Tool>
+                <RotateCcw /> Reset
+              </Button>
               <span className="divider" />
-              <Tool
-                active={free}
-                label="Pindah robot"
+              <Button
+                variant="ghost"
+                className={free ? 'active-tool' : ''}
+                aria-pressed={free}
                 onClick={() => {
                   if (sim.running) controls.toggle()
                   setFree(!free)
                 }}
               >
-                <Move />
-              </Tool>
-              <span className="clock">
-                <Timer size={16} />
-                {time(sim.elapsed)}
+                <Move /> Free Move
+              </Button>
+            </div>
+            {free && (
+              <div className="manual">
+                <button onClick={() => nudge(1, 0)}>↑ Maju</button>
+                <button onClick={() => nudge(-1, 0)}>↓ Mundur</button>
+                <button onClick={() => nudge(0, -1)}>↶ Kiri</button>
+                <button onClick={() => nudge(0, 1)}>↷ Kanan</button>
+                <label>
+                  <input type="checkbox" checked={fine} onChange={(e) => setFine(e.target.checked)} /> Halus
+                </label>
+              </div>
+            )}
+            <div className="play-options">
+              <div>
+                <span>Kecepatan</span>
+                {[0.1, 0.25, 0.5, 1, 2].map((v) => (
+                  <button type="button" key={v} aria-pressed={rate === v} onClick={() => setRate(v)}>
+                    {v}×
+                  </button>
+                ))}
+              </div>
+              <div>
+                <span>Zoom</span>
+                <Tool label="Perkecil" onClick={() => updateZoom(zoom - 0.25)}>
+                  <Minus />
+                </Tool>
+                <input
+                  aria-label="Zoom"
+                  type="range"
+                  min={1}
+                  max={3}
+                  step={0.05}
+                  value={zoom}
+                  onChange={(e) => updateZoom(e.target.valueAsNumber)}
+                />
+                <Tool label="Perbesar" onClick={() => updateZoom(zoom + 0.25)}>
+                  <Plus />
+                </Tool>
+                <button className="flex items-center gap-1" onClick={() => updateZoom(1)}>
+                  <Scan size={14} /> Fit
+                </button>
+              </div>
+            </div>
+            <div className="telemetry">
+              <span>
+                <Timer size={14} /> Waktu <b>{time(sim.elapsed)}</b>
               </span>
+              <span>
+                Index <b>i:{String(sim.index).padStart(3, '0')}</b>
+              </span>
+              <span>
+                Fase <b>{sim.running && program ? sim.phase : sim.status}</b>
+              </span>
+              {program && sim.elapsed > 0 && (
+                <span>
+                  Fan <b>{sim.fan ? sim.fan + 's' : 'OFF'}</b> · <b>{sim.gripper}</b>
+                </span>
+              )}
             </div>
           </section>
           <section className="panel monitor">
             <Sensors />
             <TabsRoot value={view} onValueChange={setView} className="views">
               <div className="view-bar">
+                <span className="view-title">Tampilan</span>
                 <TabsList className="tabs" aria-label="Tampilan">
                   <TabsTrigger
                     onClick={(e) => {
@@ -673,10 +771,10 @@ function App() {
                 <span className="model-name">{robotProfile.name}</span>
               </div>
               <TabsContent value="robot" className="robot-view">
-                <Robot track={track} press={controls.press} />
+                <Robot track={track} press={keypad} />
               </TabsContent>
               <TabsContent value="plan">
-                <PlanTable track={track} />
+                <PlanTable key={track.id} track={track} />
               </TabsContent>
             </TabsRoot>
           </section>

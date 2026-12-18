@@ -17,6 +17,7 @@ type Runtime = {
   origin: string
   cursor: number
   menu: boolean
+  detail: number | null
   pressed: string
 }
 export const useRobot = create<Runtime>(() => ({
@@ -25,6 +26,7 @@ export const useRobot = create<Runtime>(() => ({
   origin: 'start',
   cursor: 0,
   menu: false,
+  detail: null,
   pressed: '',
 }))
 
@@ -41,7 +43,7 @@ export function controller(track: Track, surface: Surface | null) {
   }
   function toggle() {
     if (!surface) return
-    if (read().sim.status === 'Selesai') reset()
+    if (['Selesai', 'Di luar lintasan'].includes(read().sim.status)) reset()
     const sim = read().sim
     publish({ ...sim, running: !sim.running, status: sim.running ? 'Jeda' : 'Berjalan' })
   }
@@ -53,16 +55,44 @@ export function controller(track: Track, surface: Surface | null) {
     const count = Math.ceil(seconds * 120)
     for (let i = 0; i < count; i++) {
       sim = advance(sim, surface, track, seconds / count)
-      if ((!single && !sim.running) || ['Berhenti', 'Selesai'].includes(sim.status)) break
+      if ((!single && !sim.running) || ['Berhenti', 'Selesai', 'Di luar lintasan'].includes(sim.status)) break
     }
     publish(sim)
   }
-  function press(key: string) {
-    const { sim, cursor, menu } = read()
-    const count = menu ? 3 : 5
+  function press(key: string, held = false) {
+    const { sim, cursor, menu, detail } = read()
+    const plan = track.plans[track.selectedPlan]
+    const program = plan.program
+    if (detail !== null) {
+      if (key === 'OKR' || key === 'OKL') update({ detail: null })
+      else
+        update({
+          detail: clamp(
+            detail + (['UPR', 'DWNL'].includes(key) ? 1 : -1),
+            0,
+            (program?.rows ?? plan.steps).length - 1,
+          ),
+        })
+      return
+    }
+    if (held && !menu) {
+      if (key === 'OKR') {
+        toggle()
+        return
+      }
+      if (key === 'OKL' && cursor === 0) {
+        if (program || plan.steps.length) update({ detail: 0 })
+        return
+      }
+    }
+    const count = menu ? 6 : 5
     update({ pressed: key })
     if (key === 'OKR') {
       update({ menu: !menu, cursor: 0 })
+      return
+    }
+    if (!menu && program && key === 'DWNL' && cursor === 0) {
+      update({ detail: 0 })
       return
     }
     if (key === 'UPL' || key === 'DWNL') {
@@ -74,6 +104,9 @@ export function controller(track: Track, surface: Surface | null) {
         if (cursor === 1) toggle()
         if (cursor === 2) reset()
         update({ cursor: 0, menu: false })
+        if (cursor === 3) return 'calibrate'
+        if (cursor === 4) return 'sensor'
+        if (cursor === 5) return 'plan'
       } else update({ cursor: (cursor + (key === 'UPR' ? 1 : -1) + count) % count })
       return
     }
@@ -87,6 +120,13 @@ export function controller(track: Track, surface: Surface | null) {
       const selectedPlan = (track.selectedPlan + delta + track.plans.length) % track.plans.length
       useLibrary.getState().save({ ...track, selectedPlan })
     } else if (cursor === 1) {
+      if (program) {
+        const plans = track.plans.map((p) =>
+          p === plan ? { ...p, program: { ...program, stop: clamp(program.stop + delta, 0, 150) } } : p,
+        )
+        useLibrary.getState().save({ ...track, plans })
+        return
+      }
       const plans = structuredClone(track.plans)
       const stop = plans[track.selectedPlan].steps.find((s) => s.action === 'Stop')
       if (stop) {

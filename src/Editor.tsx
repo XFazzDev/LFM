@@ -234,6 +234,7 @@ function Calibration({ original, close }: { original: Track; close: () => void }
     thumb.getContext('2d')!.drawImage(surface.canvas, 0, 0, 120, 96)
     const plans = track.plans.length
       ? track.plans.map((plan) => {
+          if (plan.program) return plan
           const steps = plan.steps.filter(
             (s) =>
               s.checkpoint === 'start' ||
@@ -439,6 +440,14 @@ function Calibration({ original, close }: { original: Track; close: () => void }
             </button>
           )}
           <h3>Kalibrasi sensor</h3>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={!!config.curved}
+              onChange={(e) => patch({ sensorConfig: { ...config, curved: e.target.checked } })}
+            />{' '}
+            Susunan lengkung Ultimate 5 Max
+          </label>
           {(
             [
               ['spacingPx', 'Jarak sensor', 1, 20],

@@ -1,6 +1,8 @@
+import { drawTechnowars } from './technowars'
+import { runIndex, drive, type Phase } from './indexed'
 import { routePosition, routeDistance, routeLength } from './techcup'
 import { useEffect, useMemo, useState } from 'react'
-import { clamp, HEIGHT, WIDTH, markers, type Track, type Point, type Step } from './model'
+import { HEIGHT, WIDTH, markers, type Track, type Point, type Step } from './model'
 
 export type Surface = {
   canvas: HTMLCanvasElement
@@ -55,8 +57,11 @@ export function surfaceFor(track: Track, image: HTMLImageElement | null): Surfac
     ctx.drawImage(image, -w / 2, -h / 2, w, h)
   } else {
     ctx.translate(-WIDTH / 2, -HEIGHT / 2)
-    ctx.lineWidth = 11
-    ctx.stroke(new Path2D(track.id === 'oval' ? oval : circuit))
+    if (track.id === 'technowars') drawTechnowars(ctx)
+    else {
+      ctx.lineWidth = 11
+      ctx.stroke(new Path2D(track.id === 'oval' ? oval : circuit))
+    }
   }
   ctx.restore()
   const bitmap = ctx.getImageData(0, 0, WIDTH, HEIGHT)
@@ -99,8 +104,10 @@ export function sample(surface: Surface, pose: Point, config: Track['sensorConfi
   const sin = Math.sin(angle)
   return Array.from({ length: config.count }, (_, index) => {
     const offset = (index - 6.5) * config.spacingPx + config.centerPx
-    const x = pose.x + config.forwardPx * cos - offset * sin
-    const y = pose.y + config.forwardPx * sin + offset * cos
+    const edge = Math.min(index, 13 - index)
+    const forward = config.forwardPx * (config.curved ? ([0.727, 0.848, 0.943][edge] ?? 1) : 1)
+    const x = pose.x + forward * cos - offset * sin
+    const y = pose.y + forward * sin + offset * cos
     const width = Math.round(config.widthPx)
     let hits = 0
     for (let j = 0; j < width; j++) {
@@ -123,8 +130,12 @@ export function initial(track: Track, origin = 'start', surface?: Surface | null
   const start = markers(track).find((p) => p.id === origin) ?? { ...track.start, id: 'start' }
   const plan = track.plans[track.selectedPlan]
   const signals = surface ? sample(surface, start, track.sensorConfig).map((s) => s.active) : []
+  const first = plan.program?.starts[start.id] ?? 0
   const speed =
-    plan.steps.find((step) => step.checkpoint === start.id && matches(step.condition, signals))?.speed ?? 80
+    plan.program?.defaultSpeed ??
+    plan.program?.rows[first].speedA ??
+    plan.steps.find((step) => step.checkpoint === start.id && matches(step.condition, signals))?.speed ??
+    80
   return {
     pose: { x: start.x, y: start.y, heading: start.heading },
     speed,
@@ -135,7 +146,15 @@ export function initial(track: Track, origin = 'start', surface?: Surface | null
     checkpoint: start.id,
     routeOffset: track.lane && plan.number === 1 ? routeDistance(start.id) : null,
     inverted: false,
-    index: 0,
+    index: first,
+    forward: track.sensorConfig.forwardPx,
+    spacing: track.sensorConfig.spacingPx,
+    center: track.sensorConfig.centerPx,
+    phase: 'Trigger' as Phase,
+    phaseMs: 0,
+    fan: 0,
+    gripper: 'STAND BY',
+    follow: 'CENTER',
   }
 }
 export type Simulation = ReturnType<typeof initial>
@@ -160,14 +179,22 @@ function matches(condition: Step['condition'], signals: boolean[]) {
 export function advance(sim: Simulation, surface: Surface, track: Track, dt: number): Simulation {
   const next = { ...sim, pose: { ...sim.pose } }
   const config = track.sensorConfig
-  const signals = sample(surface, sim.pose, config).map((s) => s.active !== sim.inverted)
+  const signals = sample(surface, sim.pose, config).map((s) => s.active)
+  const plan = track.plans[track.selectedPlan]
   const marker = markers(track).find(
     (m) =>
       !sim.visited.includes(m.id) && Math.hypot(m.x - sim.pose.x, m.y - sim.pose.y) <= (track.lane ? 3 : 13),
   )
   if (marker) {
-    const steps = track.plans[track.selectedPlan].steps
-    const step = steps.find((rule) => rule.checkpoint === marker.id && matches(rule.condition, signals))
+    const steps = plan.program ? [] : plan.steps
+    const step = steps.find(
+      (rule) =>
+        rule.checkpoint === marker.id &&
+        matches(
+          rule.condition,
+          signals.map((s) => s !== sim.inverted),
+        ),
+    )
     next.checkpoint = marker.id
     next.visited = [...sim.visited, marker.id]
     if (step) {
@@ -183,6 +210,10 @@ export function advance(sim: Simulation, surface: Surface, track: Track, dt: num
       return { ...next, running: false, status: marker.id === 'finish' ? 'Selesai' : 'Berhenti' }
     }
   }
+  if (plan.program) {
+    runIndex(next, plan.program, signals, dt)
+    return next
+  }
   if (track.lane && next.routeOffset !== null) {
     next.routeOffset = Math.min(routeLength, next.routeOffset + dt * next.speed)
     next.pose = routePosition(track.lane, next.routeOffset)
@@ -194,16 +225,8 @@ export function advance(sim: Simulation, surface: Surface, track: Track, dt: num
     }
     return next
   }
-  const active = signals.flatMap((on, i) => (on ? [(i - 6.5) * config.spacingPx + config.centerPx] : []))
-  const error = active.length ? active.reduce((a, b) => a + b) / active.length : 0
-  const distance = dt * next.speed
-  const steering = (2 * error) / (Math.max(10, config.forwardPx) ** 2 + error ** 2)
-  const heading = (next.pose.heading + (distance * steering * 180) / Math.PI + 360) % 360
-  const x = sim.pose.x + distance * Math.cos((heading * Math.PI) / 180)
-  const y = sim.pose.y + distance * Math.sin((heading * Math.PI) / 180)
-  next.pose = { x: clamp(x, 0, WIDTH - 1), y: clamp(y, 0, HEIGHT - 1), heading }
-  if (next.pose.x !== x || next.pose.y !== y) next.running = false
-  next.status = !active.length ? 'Garis hilang' : next.running ? 'Berjalan' : 'Jeda'
+  next.status = next.running ? 'Berjalan' : 'Jeda'
+  drive(next, signals, next.speed, dt * 1000)
   next.elapsed += dt
   return next
 }
