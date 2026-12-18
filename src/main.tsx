@@ -1,0 +1,696 @@
+import { createRoot } from 'react-dom/client'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  ChevronDown,
+  Sun,
+  Moon,
+  UserRound,
+  Maximize,
+  Minimize,
+  Plus,
+  Minus,
+  SlidersHorizontal,
+  Route,
+  Flag,
+  ListTree,
+  Download,
+  Play,
+  Pause,
+  StepForward,
+  RotateCcw,
+  Timer,
+  Cpu,
+  Table2,
+  Menu,
+  Scan,
+  Move,
+  Map as MapIcon,
+  X,
+  Check,
+  type LucideIcon,
+} from 'lucide-react'
+import { Toaster, toast } from 'sonner'
+import { Button, Modal, TabsContent, TabsList, TabsRoot, TabsTrigger } from './ui'
+import { robotProfile, useLibrary, clamp, id, markers, WIDTH, HEIGHT, type Track } from './model'
+import { useSurface } from './engine'
+import { controller, useRobot } from './runtime'
+import TrackCanvas from './TrackCanvas'
+import { PlanTable, Robot, Sensors } from './Robot'
+import Editor, { exportTrack } from './Editor'
+import '@fontsource-variable/inter'
+import '@fontsource/vt323/latin-400.css'
+import './style.css'
+
+type WindowName = 'upload' | 'calibrate' | 'Docs' | 'Komunitas' | 'Event Update' | 'Login' | null
+const info = {
+  Login: (
+    <p>
+      Anda menggunakan mode lokal. Lintasan dan plan disimpan di browser ini. Login akun belum tersedia pada
+      versi latihan.
+    </p>
+  ),
+  Komunitas: (
+    <>
+      <h3>Berbagi lintasan</h3>
+      <p>
+        Gunakan tombol unduh pada panel lintasan dan bagikan file .ichibot.json kepada tim. Anggota tim dapat
+        membukanya melalui Upload Lintasan.
+      </p>
+    </>
+  ),
+  'Event Update': (
+    <>
+      <h3>Latihan kompetisi</h3>
+      <p>Belum ada agenda baru. Pilih Technowars 5 untuk mencoba lintasan latihan dengan empat checkpoint.</p>
+    </>
+  ),
+  Docs: (
+    <>
+      <h3>TechCup Season 1</h3>
+      <p>
+        Pilih jalur merah atau biru. P1 mengikuti rute latihan dengan enam checkpoint yang ditentukan dari
+        gambar. P2 mengarahkan robot dari pembacaan 14 sensor. Atur belokan di persimpangan melalui tabel
+        plan. Kalibrasi menyimpan salinan lintasan. Mengubah gambar atau titik start menonaktifkan panduan.
+      </p>
+      <h3>Mode latihan</h3>
+      <p>
+        Pilih lintasan, plan, dan posisi awal. Jalankan simulasi atau gunakan Langkah untuk maju 0,1 detik.
+        Aktifkan Pindah robot untuk menempatkannya di titik lain.
+      </p>
+      <h3>Kalibrasi</h3>
+      <p>
+        Unggah gambar, PDF satu halaman, atau file .ichibot.json. Atur gambar terlebih dahulu, lalu letakkan
+        start, checkpoint, dan finish. Arah 0° menghadap kanan, 90° ke bawah. Atur arah tiap checkpoint untuk
+        mulai dari sana.
+      </p>
+      <h3>Keypad</h3>
+      <p>
+        ↑ ↓ memilih baris, Enter melanjutkan pilihan. Gunakan + atau − untuk mengubah plan, indeks Stop,
+        checkpoint, dan kecepatan V. Esc membuka menu utama atau kembali.
+      </p>
+      <h3>Tabel plan</h3>
+      <p>
+        Di setiap marker, robot menjalankan aturan pertama dengan kondisi sensor yang sesuai. Line mengikuti
+        garis, Stop menjeda, Turn membelok 90°, dan Color membalik warna yang diikuti. Indeks menandai langkah
+        pada LCD. Sensor menampilkan piksel hitam fisik. Kecepatan diukur dalam piksel per detik.
+      </p>
+    </>
+  ),
+}
+function Header({
+  open,
+  changeView,
+  light,
+  theme,
+}: {
+  open: (n: WindowName) => void
+  changeView: (t: string) => void
+  light: boolean
+  theme: () => void
+}) {
+  const [mobile, setMobile] = useState(false)
+  const [dropdown, setDropdown] = useState(false)
+  const header = useRef<HTMLElement>(null)
+  function close() {
+    setMobile(false)
+    setDropdown(false)
+  }
+  useEffect(() => {
+    function outside(e: PointerEvent) {
+      if (!header.current?.contains(e.target as Node)) close()
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') close()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [])
+  return (
+    <header className="navbar" ref={header}>
+      <div className="wrap nav-inner flex items-center justify-between">
+        <div className="wordmark">
+          <span className="mark">
+            <b />
+            <b />
+            <b />
+          </span>
+          ICHIBOT
+        </div>
+        <nav className={mobile ? 'show' : ''}>
+          <div className="relative">
+            <button onClick={() => setDropdown(!dropdown)} aria-expanded={dropdown}>
+              Produk &amp; Layanan <ChevronDown size={14} />
+            </button>
+            {dropdown && (
+              <div className="popup">
+                <button
+                  onClick={() => {
+                    changeView('robot')
+                    close()
+                  }}
+                >
+                  <Cpu size={16} />
+                  Simulator robot
+                </button>
+                <button
+                  onClick={() => {
+                    changeView('plan')
+                    close()
+                  }}
+                >
+                  <Table2 size={16} />
+                  Tabel plan
+                </button>
+                <button
+                  onClick={() => {
+                    open('upload')
+                    close()
+                  }}
+                >
+                  <Plus size={16} />
+                  Upload lintasan
+                </button>
+              </div>
+            )}
+          </div>
+          {(['Komunitas', 'Event Update', 'Docs'] as const).map((name) => (
+            <button
+              key={name}
+              onClick={() => {
+                open(name)
+                close()
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" aria-label="Ganti tema" onClick={theme}>
+            {light ? <Moon size={20} /> : <Sun size={20} />}
+          </Button>
+          <Button className="login" onClick={() => open('Login')}>
+            <UserRound size={16} />
+            LOGIN
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            aria-label="Menu"
+            onClick={() => setMobile(!mobile)}
+          >
+            {mobile ? <X /> : <Menu />}
+          </Button>
+        </div>
+      </div>
+    </header>
+  )
+}
+type Choice = { key: string; title: string; prefix?: string; thumb?: string }
+function Picker({
+  label,
+  icon: Icon,
+  options,
+  value,
+  select,
+}: {
+  label: string
+  icon: LucideIcon
+  options: Choice[]
+  value: string
+  select: (s: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const parent = useRef<HTMLDivElement>(null)
+  const current = options.find((o) => o.key === value) ?? options[0]
+  return (
+    <div
+      className="picker"
+      ref={parent}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          setOpen(false)
+          parent.current?.querySelector('button')?.focus()
+        }
+        if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+          e.stopPropagation()
+          e.preventDefault()
+          setOpen(true)
+          requestAnimationFrame(() => {
+            const items = Array.from(parent.current!.querySelectorAll<HTMLButtonElement>('[role=menuitem]'))
+            const i = items.indexOf(document.activeElement as HTMLButtonElement)
+            items[(i + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length]?.focus()
+          })
+        }
+      }}
+    >
+      <button
+        className="pick-button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen(!open)}
+      >
+        <Icon size={20} />
+        <span>
+          <small>{label}</small>
+          <strong>
+            {current.prefix && <em>{current.prefix} </em>}
+            {current.title}
+          </strong>
+        </span>
+        <ChevronDown size={17} />
+      </button>
+      {open && (
+        <div className="popup" role="menu">
+          {options.map((o) => (
+            <button
+              role="menuitem"
+              key={o.key}
+              onClick={() => {
+                select(o.key)
+                setOpen(false)
+              }}
+            >
+              {o.thumb && <img src={o.thumb} alt="" width={36} />}
+              <span className="truncate">
+                {o.prefix} {o.title}
+              </span>
+              {value === o.key && <Check className="ml-auto shrink-0" size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+function Tool({
+  label,
+  children,
+  onClick,
+  active = false,
+}: {
+  label: string
+  children: ReactNode
+  onClick: () => void
+  active?: boolean
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={active ? 'active-tool' : ''}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  )
+}
+function time(sec: number) {
+  const pad = (n: number) => String(Math.floor(n)).padStart(2, '0')
+  return pad(sec / 60) + ':' + pad(sec % 60) + '.' + pad((sec * 100) % 100)
+}
+function App() {
+  const { tracks, active, status, save, select } = useLibrary()
+  const track = tracks.find((t) => t.id === active)!
+  const surface = useSurface(track)
+  const controls = useMemo(() => controller(track, surface), [track, surface])
+  const { sim, sensors, origin } = useRobot()
+  const [light, setLight] = useState(() => {
+    try {
+      return localStorage.getItem('lfm-theme') === 'light'
+    } catch {
+      return false
+    }
+  })
+  const [view, setView] = useState('robot')
+  const [dialog, setDialog] = useState<WindowName>(null)
+  const [editing, setEditing] = useState<Track>()
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [free, setFree] = useState(false)
+  const [full, setFull] = useState(false)
+  const notifySave = useRef(false)
+  const previousTrack = useRef(track.id)
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark'
+    try {
+      localStorage.setItem('lfm-theme', light ? 'light' : 'dark')
+    } catch {
+      /* Private browsing can disable storage. */
+    }
+  }, [light])
+  useLayoutEffect(() => {
+    controls.reset(track.id === previousTrack.current ? useRobot.getState().origin : 'start')
+    previousTrack.current = track.id
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+    setFree(false)
+    useRobot.setState({ menu: false, cursor: 0 })
+  }, [surface, track.id, track.selectedPlan, track.start, track.sensorConfig])
+  const activeSteps = track.plans[track.selectedPlan].steps
+  useLayoutEffect(() => {
+    if (useRobot.getState().sim.elapsed === 0 && !useRobot.getState().sim.running) controls.reset()
+  }, [activeSteps])
+  useEffect(() => {
+    if (status === 'error')
+      toast.error('Penyimpanan lokal gagal. Ekspor lintasan untuk menyimpan salinan.', { duration: 9000 })
+    if (status === 'ready' && notifySave.current) {
+      toast.success('Lintasan tersimpan di browser')
+      notifySave.current = false
+    }
+  }, [status, dialog])
+  useEffect(() => {
+    if (!sim.running) return
+    setFree(false)
+    let frame = 0
+    let last = performance.now()
+    function render(now: number) {
+      const dt = Math.min(0.08, (now - last) / 1000)
+      last = now
+      if (dt > 0 && useRobot.getState().sim.running) controls.tick(dt)
+      frame = requestAnimationFrame(render)
+    }
+    frame = requestAnimationFrame(render)
+    return () => cancelAnimationFrame(frame)
+  }, [controls, sim.running])
+  useEffect(() => {
+    function sync() {
+      setFull(!!document.fullscreenElement)
+    }
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else if (document.fullscreenEnabled) await document.documentElement.requestFullscreen()
+      else setFull(!full)
+    } catch {
+      setFull(!full)
+    }
+  }
+  function show(name: WindowName) {
+    if (sim.running) controls.toggle()
+    if (name === 'calibrate' && surface) {
+      setEditing(
+        track.builtin
+          ? {
+              ...track,
+              id: id(),
+              name: track.name + ' Salinan',
+              builtin: false,
+              createdAt: new Date().toISOString(),
+              imageDataUrl: track.imageDataUrl || surface.canvas.toDataURL(),
+            }
+          : track,
+      )
+    }
+    setDialog(name)
+  }
+  function close() {
+    notifySave.current = useLibrary.getState().status === 'saving'
+    setDialog(null)
+  }
+  function updateZoom(z: number) {
+    setZoom(clamp(z, 1, 3))
+    const limit = Math.max(0, z - 1) / 2
+    setPan((old) => ({
+      x: clamp(old.x, -WIDTH * limit, WIDTH * limit),
+      y: clamp(old.y, -HEIGHT * limit, HEIGHT * limit),
+    }))
+  }
+  const origins = markers(track).filter((p) => p.id !== 'finish')
+  if (status === 'loading') return <main className="p-8">Membuka lintasan…</main>
+  return (
+    <div className={full ? 'app full' : 'app'}>
+      <Toaster theme={light ? 'light' : 'dark'} richColors position="top-center" />
+      {!full && <Header open={show} changeView={setView} theme={() => setLight(!light)} light={light} />}
+      <main className="wrap">
+        <section className="bar panel">
+          <Picker
+            label="LINTASAN"
+            icon={Route}
+            value={track.id}
+            options={tracks.map((t) => ({ key: t.id, title: t.name, thumb: t.thumbnail }))}
+            select={select}
+          />
+          <Button variant="outline" className="upload" onClick={() => show('upload')}>
+            <Plus size={17} />
+            Upload Lintasan
+          </Button>
+          <Picker
+            label="PLAN"
+            icon={ListTree}
+            value={String(track.selectedPlan)}
+            options={track.plans.map((p, i) => ({ key: String(i), prefix: 'P' + p.number, title: p.name }))}
+            select={(key) => save({ ...track, selectedPlan: Number(key) })}
+          />
+          <Picker
+            label="MULAI DARI"
+            icon={Flag}
+            value={origin}
+            options={origins.map((p, i) => ({ key: p.id, prefix: i ? undefined : 'ST', title: p.name }))}
+            select={controls.reset}
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={full ? 'Keluar layar penuh' : 'Layar penuh'}
+            onClick={fullscreen}
+          >
+            {full ? <Minimize size={19} /> : <Maximize size={19} />}
+          </Button>
+        </section>
+        <div className="workspace">
+          <section className="panel map-panel">
+            <div className="map-title flex items-center">
+              <MapIcon size={18} />
+              <h2>Lintasan</h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-auto"
+                disabled={!surface}
+                onClick={() => show('calibrate')}
+              >
+                <SlidersHorizontal size={15} />
+                Kalibrasi
+              </Button>
+              <span className="divider" />
+              <Tool label="Ekspor .ichibot.json" onClick={() => surface && exportTrack(track, surface)}>
+                <Download size={17} />
+              </Tool>
+            </div>
+            <div className="paper">
+              {surface && (
+                <TrackCanvas
+                  surface={surface}
+                  track={track}
+                  pose={sim.pose}
+                  sensors={sensors}
+                  visited={sim.visited}
+                  zoom={zoom}
+                  pan={
+                    track.lane && sim.running && zoom > 1
+                      ? {
+                          x: clamp(
+                            (WIDTH / 2 - sim.pose.x) * zoom,
+                            (-WIDTH * (zoom - 1)) / 2,
+                            (WIDTH * (zoom - 1)) / 2,
+                          ),
+                          y: clamp(
+                            (HEIGHT / 2 - sim.pose.y) * zoom,
+                            (-HEIGHT * (zoom - 1)) / 2,
+                            (HEIGHT * (zoom - 1)) / 2,
+                          ),
+                        }
+                      : pan
+                  }
+                  onPan={
+                    !free && zoom > 1
+                      ? (dx, dy) =>
+                          setPan((old) => ({
+                            x: clamp(old.x + dx, (-WIDTH * (zoom - 1)) / 2, (WIDTH * (zoom - 1)) / 2),
+                            y: clamp(old.y + dy, (-HEIGHT * (zoom - 1)) / 2, (HEIGHT * (zoom - 1)) / 2),
+                          }))
+                      : undefined
+                  }
+                  onPlace={
+                    free
+                      ? (x, y) =>
+                          controls.publish({
+                            ...sim,
+                            routeOffset: null,
+                            pose: { ...sim.pose, x, y },
+                            running: false,
+                            status: 'Jeda',
+                            visited: [],
+                          })
+                      : undefined
+                  }
+                />
+              )}
+              {track.lane && zoom === 1 && (
+                <div className="lane-info">
+                  <strong>
+                    <i className={track.lane} />
+                    TechCup Season 1
+                  </strong>
+                  <span>6 m × 2,5 m</span>
+                </div>
+              )}
+              {track.lane && zoom === 1 && (
+                <div className="lane-stats">
+                  <span>
+                    Posisi X <b>{(sim.pose.x * 0.75).toFixed(1)} cm</b>
+                  </span>
+                  <span>
+                    Posisi Y <b>{((sim.pose.y - HEIGHT / 2) * 0.75 + 125).toFixed(1)} cm</b>
+                  </span>
+                  <span>
+                    Arah <b>{Math.round((sim.pose.heading + 360) % 360)}°</b>
+                  </span>
+                </div>
+              )}
+              <div className="zoom">
+                <Tool label="Perbesar" onClick={() => updateZoom(zoom + 0.25)}>
+                  <Plus />
+                </Tool>
+                <Tool label="Ukuran asli" onClick={() => updateZoom(1)}>
+                  <Scan />
+                </Tool>
+                <Tool label="Perkecil" onClick={() => updateZoom(zoom - 0.25)}>
+                  <Minus />
+                </Tool>
+              </div>
+              {free && (
+                <div className="free-hint">
+                  Klik atau seret ·{' '}
+                  <input
+                    aria-label="Arah robot"
+                    type="range"
+                    min={0}
+                    max={359}
+                    value={sim.pose.heading}
+                    onChange={(e) =>
+                      controls.publish({ ...sim, pose: { ...sim.pose, heading: e.target.valueAsNumber } })
+                    }
+                  />
+                </div>
+              )}
+            </div>
+            <div
+              className="transport"
+              onClick={(e) => {
+                if (e.detail && document.activeElement instanceof HTMLButtonElement)
+                  document.activeElement.blur()
+              }}
+            >
+              <Button
+                disabled={!surface}
+                onClick={() => {
+                  controls.toggle()
+                  setFree(false)
+                }}
+              >
+                {sim.running ? (
+                  <Pause size={16} fill="currentColor" />
+                ) : (
+                  <Play size={16} fill="currentColor" />
+                )}
+                {sim.running ? 'Jeda' : 'Jalankan'}
+              </Button>
+              <Tool
+                label="Langkah"
+                onClick={() => {
+                  setFree(false)
+                  controls.tick(0.1, true)
+                }}
+              >
+                <StepForward />
+              </Tool>
+              <Tool
+                label="Reset"
+                onClick={() => {
+                  controls.reset()
+                  setFree(false)
+                }}
+              >
+                <RotateCcw />
+              </Tool>
+              <span className="divider" />
+              <Tool
+                active={free}
+                label="Pindah robot"
+                onClick={() => {
+                  if (sim.running) controls.toggle()
+                  setFree(!free)
+                }}
+              >
+                <Move />
+              </Tool>
+              <span className="clock">
+                <Timer size={16} />
+                {time(sim.elapsed)}
+              </span>
+            </div>
+          </section>
+          <section className="panel monitor">
+            <Sensors />
+            <TabsRoot value={view} onValueChange={setView} className="views">
+              <div className="view-bar">
+                <TabsList className="tabs" aria-label="Tampilan">
+                  <TabsTrigger
+                    onClick={(e) => {
+                      if (e.detail) e.currentTarget.blur()
+                    }}
+                    value="robot"
+                  >
+                    <Cpu size={17} />
+                    Layar robot
+                  </TabsTrigger>
+                  <TabsTrigger
+                    onClick={(e) => {
+                      if (e.detail) e.currentTarget.blur()
+                    }}
+                    value="plan"
+                  >
+                    <Table2 size={17} />
+                    Tabel plan
+                  </TabsTrigger>
+                </TabsList>
+                <span className="model-name">{robotProfile.name}</span>
+              </div>
+              <TabsContent value="robot" className="robot-view">
+                <Robot track={track} press={controls.press} />
+              </TabsContent>
+              <TabsContent value="plan">
+                <PlanTable track={track} />
+              </TabsContent>
+            </TabsRoot>
+          </section>
+        </div>
+      </main>
+      {(dialog === 'upload' || dialog === 'calibrate') && (
+        <Editor close={close} existing={dialog === 'calibrate' ? editing : undefined} />
+      )}
+      {dialog && dialog !== 'upload' && dialog !== 'calibrate' && (
+        <Modal title={dialog} close={close}>
+          <div className="info">{info[dialog]}</div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)
