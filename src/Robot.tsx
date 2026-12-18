@@ -4,7 +4,7 @@ import { readPlan, download } from './workbook'
 import { memo } from 'react'
 import { toast } from 'sonner'
 import { IndexTable } from './IndexTable'
-import { newProgram } from './program'
+import { newProgram, patternIndex } from './program'
 import { useEffect, useRef } from 'react'
 import {
   BatteryFull,
@@ -62,6 +62,8 @@ export function Sensors() {
 }
 
 const icons = { UPL: ChevronUp, OKL: CornerDownLeft, DWNL: ChevronDown, UPR: Plus, OKR: Undo2, DWNR: Minus }
+const digits = (n: number, len = 3) => (n < 0 ? '-' : '') + String(Math.abs(n)).padStart(len, '0')
+const units = { ms: 'mS', cm: 'cm', encL: 'eL', encR: 'eR', degree: 'dg' }
 const hints = [['↑'], ['↓'], ['Enter'], ['+', '→'], ['−', '←'], ['⌫', 'Esc']]
 export function Robot({ track, press }: { track: Track; press: (key: string, held?: boolean) => void }) {
   const state = useRobot()
@@ -250,8 +252,12 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
                 <div>
                   {row.trigger === 'If Line Sensor' ? (
                     <>
-                      {cell('Trigger', 'T')} {cell('Pattern', row.mask.toString(2).padStart(14, '0'))}{' '}
-                      {cell('Logic', row.logic)}
+                      {cell('Logic', { XOR: 'XR', OR: 'OR', EQUAL: 'EQ' }[row.logic])}{' '}
+                      {cell(
+                        'Trigger',
+                        row.mask.toString(2).padStart(14, '0').replaceAll('1', '■').replaceAll('0', '_'),
+                      )}{' '}
+                      {cell('Pattern', patternIndex(row) < 0 ? '*' : patternIndex(row))}
                     </>
                   ) : row.trigger === 'Motion' ? (
                     cell('Trigger', 'Motion/Direct')
@@ -263,7 +269,10 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
                 </div>
                 <section>
                   <div>
-                    {cell('Action', row.action)}
+                    {cell(
+                      'Action',
+                      row.action.replace('Turn ', '').replace('FORWARD', 'FRWD').replace('BACKWARD', 'BACK'),
+                    )}
                     <br />
                     {row.action === 'JUMP TO' ? (
                       <>
@@ -274,38 +283,40 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
                       </>
                     ) : (
                       <>
-                        {cell('Brake', 'B ' + row.brake)}
+                        {cell('Brake', 'B:' + digits(row.brake, 2))}
                         <br />
-                        {cell('Left', 'L ' + row.left)}
+                        {cell('Left', 'L:' + digits(row.left))}
                         <br />
-                        {cell('Right', 'R ' + row.right)}
+                        {cell('Right', 'R:' + digits(row.right))}
                         <br />
                       </>
                     )}
-                    {cell('Delay', 'D ' + row.delay)}
-                    {cell('Unit', row.delayUnit === 'degree' ? '°' : row.delayUnit)}
+                    {cell('Delay', 'D:' + digits(row.delay, 4))}
+                    {cell('Unit', units[row.delayUnit])}
                     <br />
-                    {cell('Gripper', row.gripper)}
+                    {cell('Gripper', 'GRP:' + row.gripper.replace('STAND BY', 'STBNY'))}
                     <br />
                     {cell('Fan', 'FAN ' + (row.fan ? row.fan + 's' : 'OFF'))}
                   </div>
                   <div>
-                    {cell('Speed A', 'SA ' + row.speedA)}
+                    {cell('Speed A', 'SA:' + digits(row.speedA))}
                     <br />
-                    {cell('Timer A', 't ' + row.timerA)}
-                    {cell('Unit A', row.unitA === 'ms' ? '×2ms' : row.unitA)}
+                    {cell('Timer A', 't:' + digits(row.timerA, 5))}
+                    {cell('Unit A', units[row.unitA])}
                     <br />
-                    {cell('Line', row.line)} {cell('CAL', 'C' + row.cal)}
+                    {cell('Line', row.line === 'BLACK' ? 'BLK' : 'WHT')}{' '}
+                    {cell(track.hardware.mode, track.hardware.mode + row.slot)}
                     <br />
                     {cell('Follow', 'F.' + row.follow)}
                     <br />
-                    {cell('Speed B', 'SB ' + row.speedB)} {cell('Mode B', row.modeB)}
+                    {cell('Speed B', 'SB:' + digits(row.speedB))}
                     <br />
-                    {cell('Timer B', 't ' + row.timerB)}
-                    {cell('Unit B', row.unitB === 'ms' ? '×2ms' : row.unitB)}
+                    {cell('Timer B', 't:' + digits(row.timerB, 5))}
+                    {cell('Unit B', units[row.unitB])}
                     <br />
-                    {cell(track.hardware.mode, track.hardware.mode + ' ' + row.slot)}{' '}
-                    {cell('Advance index', '...')} {cell('Back', '↩')}
+                    {cell('Mode B', row.modeB)} {cell('CAL', 'CAL' + row.cal)}
+                    {selected === 'Advance index' && cell('Advance index', '...')}
+                    {selected === 'Back' && cell('Back', '↩')}
                   </div>
                 </section>
               </div>

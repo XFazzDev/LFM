@@ -1,8 +1,9 @@
 // Run from the local Vite development server via tests/engine.py.
 ;async () => {
   const { initial, surfaceFor, advance, decodeImage } = await import('/src/engine.ts')
-  const { useLibrary } = await import('/src/model.ts')
-  const { matchesMask, newProgram, instruction } = await import('/src/program.ts')
+  const { useLibrary, selectPlan } = await import('/src/model.ts')
+  const { matchesMask, newProgram, instruction, mirror, pattern, patternIndex, blankIndex } =
+    await import('/src/program.ts')
   const { runIndex } = await import('/src/indexed.ts')
   const { freshMotion, odometry, gains } = await import('/src/hardware.ts')
   const get = (id) => structuredClone(useLibrary.getState().tracks.find((t) => t.id === id))
@@ -87,20 +88,52 @@
   check(s.pendingCP === 'cp1', 'CP action')
   tick(s, 30)
   check(s.index === 1 && s.status === 'Selesai' && Math.round(s.elapsed * 1000) === 72, 'CP Run After')
+  const sample = instruction.parse({ trigger: 'A15 >', unitA: 'encR', delayUnit: 'encL' })
+  const flip = mirror(sample)
+  check(flip.trigger === 'A0 >' && flip.unitA === 'encL' && flip.delayUnit === 'encR', 'mirror inputs')
+  check(
+    Array.from({ length: 37 }, (_, i) => patternIndex(pattern(i)) === i).every(Boolean),
+    'pattern identity',
+  )
+  check(
+    blankIndex().logic === 'EQUAL' && blankIndex().delay === 100 && blankIndex().speedB === 10,
+    'unused row',
+  )
+  const { hardwareSchema } = await import('/src/hardware.ts')
+  const hw = hardwareSchema.parse({})
+  hw.profiles[2].ki = -99
+  hw.profiles[2].pidDt = 1000
+  check(hardwareSchema.safeParse(hw).success && hw.profiles[2].dt === 2, 'PID independent settings')
+  const { drive } = await import('/src/indexed.ts')
+  const local = get('zone')
+  local.hardware.profiles[2].pidMax = 15
+  const limited = initial(local),
+    regular = initial(local)
+  local.hardware.mode = 'PID'
+  drive(limited, local, signals, 80, 3)
+  local.hardware.mode = 'LQR'
+  drive(regular, local, signals, 80, 3)
+  check(limited.wheelL < regular.wheelL, 'PID independent wheel limit')
   const report = []
   for (const [id, num, mode] of [
     ['zone', 4, 'LQR'],
     ['zone', 4, 'PID'],
     ['technowars', 4, 'LQR'],
-    ...['techcup-red', 'techcup-blue'].flatMap((id) => [4, 5].map((n) => [id, n, 'LQR'])),
+    ...['techcup-red', 'techcup-blue'].flatMap((id) =>
+      [4, 5, 6, 7].map((n) => [id, n, n === 7 ? 'PID' : 'LQR']),
+    ),
   ]) {
-    const track = get(id)
-    track.selectedPlan = track.plans.findIndex((p) => p.number === num)
+    const original = get(id)
+    const track = selectPlan(
+      original,
+      original.plans.findIndex((p) => p.number === num),
+    )
+    if (num >= 6) check(track.hardware.mode === mode, 'preset controller')
     track.hardware.mode = mode
     const surf = surfaceFor(track, track.lane ? surface.preview : null)
     let state = initial(track, 'start', surf)
     state.running = true
-    for (let i = 0; i < 8000 && state.running; i++) state = advance(state, surf, track, 0.001)
+    for (let i = 0; i < 30000 && state.running; i++) state = advance(state, surf, track, 0.001)
     if (id === 'zone')
       check(
         state.status === 'Selesai' &&
@@ -108,7 +141,33 @@
           Math.abs(state.pose.x - 487) < 10,
         'Zone ' + mode,
       )
-    if (track.lane)
+    if (id === 'technowars')
+      check(
+        state.status === 'Keluar dari lintasan' &&
+          state.index === 2 &&
+          state.lastIndex === 1 &&
+          Math.abs(state.elapsed - 2.32) < 0.08,
+        'P4 exit',
+      )
+    if (num >= 6) {
+      check(
+        state.routeOffset === null &&
+          state.status === 'Selesai' &&
+          state.visited.join(',') === 'start,cp1,cp2,cp3,cp4,cp5,cp6,finish',
+        id + ' ' + mode + ' race order',
+      )
+      check(
+        Math.hypot(state.pose.x - track.finish.x, state.pose.y - track.finish.y) < 2,
+        id + ' finish distance',
+      )
+      const pg = track.plans[track.selectedPlan].program
+      pg.rows[0] = instruction.parse({ action: 'JUMP TO', jump: pg.stop })
+      pg.rows[pg.stop] = instruction.parse({ timerA: 5 })
+      let failed = initial(track, 'start', surf)
+      failed.running = true
+      for (let i = 0; i < 50 && failed.running; i++) failed = advance(failed, surf, track, 0.001)
+      check(failed.status === 'Finis belum tercapai', 'exhaustion is not finish')
+    } else if (track.lane)
       check(
         state.status === 'Selesai' &&
           (num === 4 ? Math.abs(state.odo - 100) < 1 : state.checkpoint === 'cp1'),

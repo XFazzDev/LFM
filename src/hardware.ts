@@ -2,18 +2,24 @@ import { z } from 'zod'
 
 const n = (min: number, max: number) => z.number().int().min(min).max(max)
 const tuning = z.object({
-  qPos: n(0, 99999),
+  qPos: n(1, 99999),
   qRate: n(0, 99999),
   qInt: n(0, 99999),
   effort: n(1, 9999),
-  filter: n(0, 100),
-  kp: n(0, 999),
-  ki: n(0, 999),
-  kd: n(0, 999),
-  dt: n(1, 50),
+  filter: n(0, 200),
+  kp: n(0, 255),
+  ki: n(-99, 99),
+  kd: n(0, 255),
+  dt: n(1, 1000),
+  pidDt: n(1, 1000).optional(),
+  pidMin: n(-255, 0).optional(),
+  pidMax: n(0, 255).optional(),
   max: n(0, 255),
   min: n(-255, 0),
 })
+export function separatePID(p: z.infer<typeof tuning>) {
+  return { ...p, pidDt: p.pidDt ?? p.dt, pidMin: p.pidMin ?? p.min, pidMax: p.pidMax ?? p.max }
+}
 export const hardwareSchema = z.object({
   mode: z.enum(['PID', 'LQR']).default('LQR'),
   ppr: n(1, 9999).default(192),
@@ -33,7 +39,7 @@ export const hardwareSchema = z.object({
   testMode: z.enum(['FWD-BWD', 'RGT-LFT', 'LFT-RGT']).default('FWD-BWD'),
   calibration: z.array(n(0, 255)).length(5).default([128, 128, 128, 128, 128]),
   profiles: z
-    .array(tuning)
+    .array(tuning.transform(separatePID))
     .length(5)
     .default(() =>
       [122, 276, 490, 766, 1322].map((qPos, i) => ({
@@ -45,6 +51,9 @@ export const hardwareSchema = z.object({
         kp: [4, 6, 8, 10, 13][i],
         ki: [4, 6, 10, 16, 18][i],
         kd: [10, 20, 30, 40, 50][i],
+        pidDt: 2,
+        pidMax: i ? 255 : 230,
+        pidMin: -[100, 150, 170, 200, 255][i],
         dt: 2,
         max: i ? 255 : 230,
         min: -[100, 150, 170, 200, 255][i],
@@ -52,7 +61,7 @@ export const hardwareSchema = z.object({
     ),
 })
 export type Hardware = z.infer<typeof hardwareSchema>
-export type Profile = z.infer<typeof tuning>
+export type Profile = Hardware['profiles'][number]
 // Continuous LQR for the normalized double integrator, optionally augmented
 // by the integral state. Solve the positive stabilizing Riccati root.
 export function gains(p: Profile) {

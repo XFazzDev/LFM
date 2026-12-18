@@ -62,9 +62,11 @@ export const instruction = z.object({
   modeB: z.enum(['LOCK', 'FREE']).default('LOCK'),
   slot: integer(5, 1).default(3),
   cal: integer(4).default(0),
+  patternId: integer(patterns.length - 1).nullish(),
 })
 export const programSchema = z.object({
   stop: integer(150),
+  finishIndex: integer(150).optional(),
   stopPhase: z.enum(stops).default('Speed A'),
   cpActions: z.record(z.string(), instruction).default({}),
   defaultSpeed: integer(255).optional(),
@@ -73,6 +75,18 @@ export const programSchema = z.object({
 })
 export type Instruction = z.infer<typeof instruction>
 export type Program = z.infer<typeof programSchema>
+export function blankIndex() {
+  return instruction.parse({
+    trigger: 'If Line Sensor',
+    ...pattern(0),
+    delay: 100,
+    left: 50,
+    right: 50,
+    speedA: 90,
+    timerA: 0,
+    speedB: 10,
+  })
+}
 export function newProgram(speed = 80): Program {
   return {
     stop: 0,
@@ -80,7 +94,9 @@ export function newProgram(speed = 80): Program {
     cpActions: {},
     defaultSpeed: speed,
     starts: {},
-    rows: Array.from({ length: slots }, () => instruction.parse({ speedA: speed, timerA: 250 })),
+    rows: Array.from({ length: slots }, (_, i) =>
+      i === 0 ? instruction.parse({ speedA: speed, timerA: 250, speedB: 10 }) : blankIndex(),
+    ),
   }
 }
 export function matchesMask(row: Instruction, signals: boolean[]) {
@@ -88,6 +104,9 @@ export function matchesMask(row: Instruction, signals: boolean[]) {
   if (row.logic === 'EQUAL') return bits === row.mask
   const shared = bits & row.mask
   return row.logic === 'OR' ? !!shared : !!(shared & 0x3f80) && !!(shared & 127)
+}
+function flipEncoder<T extends Instruction['unitA'] | Instruction['delayUnit']>(u: T) {
+  return (u === 'encR' ? 'encL' : u === 'encL' ? 'encR' : u) as T
 }
 export function mirror(row: Instruction): Instruction {
   const mask = Number.parseInt(row.mask.toString(2).padStart(14, '0').split('').reverse().join(''), 2)
@@ -97,6 +116,10 @@ export function mirror(row: Instruction): Instruction {
     ...row,
     mask,
     action,
+    trigger: row.trigger.replace(/^A(0|15)/, (a) => (a === 'A0' ? 'A15' : 'A0')) as Instruction['trigger'],
+    delayUnit: flipEncoder(row.delayUnit),
+    unitA: flipEncoder(row.unitA),
+    unitB: flipEncoder(row.unitB),
     left: row.right,
     right: row.left,
     follow: row.follow === 'LEFT' ? 'RIGHT' : row.follow === 'RIGHT' ? 'LEFT' : 'CENTER',
@@ -130,20 +153,28 @@ export function colorPlan(): Program {
     right: 90,
     speedA: 120,
     timerA: 1160,
+    speedB: 10,
     slot: 4,
   })
   return program
 }
 
-export function pattern(i: number): Pick<Instruction, 'mask' | 'logic'> {
+export function pattern(i: number): Pick<Instruction, 'mask' | 'logic' | 'patternId'> {
   return {
     mask: patterns[i],
+    patternId: i,
     logic: [0, 20, 21].includes(i)
       ? 'EQUAL'
       : (i >= 1 && i <= 5) || (i >= 10 && i <= 12) || (i >= 17 && i <= 19)
         ? 'XOR'
         : 'OR',
   }
+}
+export function patternIndex(row: Pick<Instruction, 'mask' | 'logic' | 'patternId'>) {
+  const { patternId, mask, logic } = row
+  if (patternId != null && patterns[patternId] === mask && pattern(patternId).logic === logic)
+    return patternId
+  return patterns.findIndex((v, i) => v === mask && pattern(i).logic === logic)
 }
 export function changeAction(action: Instruction['action']): Partial<Instruction> {
   const [left, right] = {
@@ -159,6 +190,7 @@ export function changeAction(action: Instruction['action']): Partial<Instruction
 
 export function techCupSector(): Program {
   const p = newProgram(35)
+  for (let i = 1; i <= 3; i++) p.rows[i] = instruction.parse({ speedA: 35, timerA: 250 })
   p.stop = 3
   Object.assign(p.rows[0], { timerA: 31, unitA: 'cm' })
   Object.assign(p.rows[1], {

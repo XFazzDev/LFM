@@ -1,3 +1,4 @@
+import { paperMargin } from './technowars'
 import { matchesMask, type Instruction } from './program'
 import { gains, odometry } from './hardware'
 import type { Simulation, Surface } from './engine'
@@ -31,8 +32,8 @@ function wheels(s: Simulation, t: Track, left: number, right: number, action = f
   s.pose.x += ds * Math.cos(a)
   s.pose.y += ds * Math.sin(a)
   s.pose.heading = (s.pose.heading + (yaw * 180) / Math.PI + 360) % 360
-  const width = t.id === 'technowars' ? WIDTH * 0.475 : WIDTH
-  const height = t.lane ? (WIDTH * 2.5) / 6 : HEIGHT
+  const width = t.id === 'technowars' ? WIDTH * 0.475 - 2 * paperMargin : WIDTH
+  const height = t.lane ? (WIDTH * 2.5) / 6 : t.id === 'technowars' ? HEIGHT - 2 * paperMargin : HEIGHT
   if (Math.abs(s.pose.x - WIDTH / 2) > width / 2 || Math.abs(s.pose.y - HEIGHT / 2) > height / 2)
     finish(s, 'Keluar dari lintasan')
 }
@@ -54,13 +55,17 @@ export function motorTest(s: Simulation, t: Track) {
 export function drive(s: Simulation, t: Track, signals: boolean[], speed: number, slot: number) {
   const h = t.hardware,
     p = h.profiles[slot - 1]
+  const pid = h.mode === 'PID'
+  const dt = pid ? p.pidDt : p.dt,
+    min = pid ? p.pidMin : p.min,
+    max = pid ? p.pidMax : p.max
   const hits = signals.flatMap((on, i) => (on !== s.inverted ? [i - 6.5] : []))
   s.lostMs = hits.length ? 0 : s.lostMs + 1
   if (h.lost && s.lostMs >= h.lost) {
     finish(s, 'LOST LINE')
     return
   }
-  if (!s.following || ++s.period >= p.dt) {
+  if (!s.following || ++s.period >= dt) {
     const raw = hits.length
       ? s.follow === 'LEFT'
         ? hits[0]
@@ -69,9 +74,9 @@ export function drive(s: Simulation, t: Track, signals: boolean[], speed: number
           : hits.reduce((a, b) => a + b, 0) / hits.length
       : s.error
     const filter = h.mode === 'LQR' ? p.filter : 0
-    const error = s.following ? s.error + ((raw - s.error) * p.dt) / (p.dt + filter) : raw
-    const rate = s.following ? ((error - s.error) * 2) / p.dt : 0
-    s.integral = clamp(s.integral + (error * p.dt) / 1000, -10, 10)
+    const error = s.following && filter ? s.error + ((raw - s.error) * dt) / (dt + filter) : raw
+    const rate = s.following ? ((error - s.error) * 2) / dt : 0
+    s.integral = clamp(s.integral + (error * dt) / 1000, -10, 10)
     const g = h.mode === 'LQR' ? gains(p) : { k: p.kp, d: p.kd, ki: p.ki }
     s.correction = (h.mode === 'PID' ? 0.87 : 1) * (g.k * error + g.d * rate + g.ki * s.integral)
     s.error = error
@@ -80,7 +85,7 @@ export function drive(s: Simulation, t: Track, signals: boolean[], speed: number
   }
   const ramp = { Off: 0, Slow: 170, Medium: 110, Fast: 40 }[h.throttle]
   const v = s.phase === 'Speed A' && ramp ? speed * Math.min(1, 0.3 + (0.7 * s.phaseMs) / ramp) : speed
-  wheels(s, t, clamp(v + s.correction, p.min, p.max), clamp(v - s.correction, p.min, p.max))
+  wheels(s, t, clamp(v + s.correction, min, max), clamp(v - s.correction, min, max))
 }
 function begin(s: Simulation, phase: Phase) {
   s.phase = phase
@@ -155,6 +160,8 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
     if (!row) return finish(s, 'Indeks tidak tersedia')
     const stop = s.index === program.stop && !s.pendingCP
     const phase = s.phase
+    // Sample the pose after the last motor tick before reacquiring the line.
+    if (spent && phase === 'Cari garis') return
     s.follow = row.follow
     if (phase === 'Stop') return
     if (phase === 'Trigger') {
@@ -172,7 +179,6 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
           s.pendingCP = ''
           continue
         }
-        s.lastIndex = s.index
         s.inverted = row.line === 'WHITE'
         s.cal = row.cal
         begin(s, 'Brake')
@@ -182,15 +188,18 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
       begin(s, 'Action')
       continue
     } else if (phase === 'Action' && progress(s, t, row.delayUnit) >= row.delay) {
+      const search = (row.left !== 0 || row.right !== 0) && row.action !== 'PAUSE'
+      if (!search || (stop && program.stopPhase === 'Action')) s.lastIndex = s.index
       s.gripper = row.gripper
       if (row.fan) {
         s.fan = row.fan
         s.fanUntil = s.elapsed + row.fan
       }
       if (stop && program.stopPhase === 'Action') return finish(s)
-      begin(s, (row.left || row.right) && row.action !== 'PAUSE' ? 'Cari garis' : 'Speed A')
+      begin(s, search ? 'Cari garis' : 'Speed A')
       continue
     } else if (phase === 'Cari garis' && signals.slice(4, 10).some((hit) => hit !== s.inverted)) {
+      s.lastIndex = s.index
       begin(s, 'Speed A')
       continue
     } else if (phase === 'Speed A' && progress(s, t, row.unitA) >= row.timerA) {

@@ -1,3 +1,4 @@
+export const paperMargin = 5
 // Hand-traced in the coordinate system of the supplied portrait screenshot.
 export function drawTechnowars(ctx: CanvasRenderingContext2D) {
   ctx.save()
@@ -35,6 +36,11 @@ export function drawTechnowars(ctx: CanvasRenderingContext2D) {
 }
 export function decorateGates(ctx: CanvasRenderingContext2D) {
   ctx.save()
+  ctx.strokeStyle = '#e85555'
+  ctx.setLineDash([3, 2])
+  ctx.lineWidth = 0.6
+  ctx.strokeRect(210 + paperMargin, paperMargin, 380 - 2 * paperMargin, 640 - 2 * paperMargin)
+  ctx.setLineDash([])
   ctx.translate(400, 0)
   ctx.scale(0.82, 0.82)
   for (const sign of [1, -1]) {

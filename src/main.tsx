@@ -1,3 +1,4 @@
+import { selectPlan } from './model'
 import { home } from './lcd'
 import { odometry } from './hardware'
 import { createRoot } from 'react-dom/client'
@@ -70,9 +71,14 @@ const info = {
     <>
       <h3>TechCup Season 1</h3>
       <p>
-        Pada jalur merah atau biru, pilih P5 Start ke CP 01 dan ST Start. Empat indeks memakai jarak, sudut,
-        sensor, lalu encoder kiri. P4 menguji jarak 10 cm dan P3 menguji 250 hitungan timer. Gunakan P2 untuk
-        mencoba 14 sensor tanpa program indeks. P1 mengikuti rute panduan sampai akhir tanpa kendali motor.
+        Pilih jalur merah atau biru dan ST Start. Untuk enam checkpoint sampai finis, pilih P6 TechCup Finish
+        LQR atau P7 TechCup Finish PID. Mode berganti otomatis dan setelan tiap slot dipertahankan. Hasil uji
+        menggunakan setelan bawaan.
+      </p>
+      <p>
+        P5 Start ke CP 01 hanya menguji sektor awal. Empat indeks memakai jarak, sudut, sensor, lalu encoder
+        kiri. P4 menguji jarak 10 cm dan P3 menguji 250 hitungan timer. Gunakan P2 untuk mencoba 14 sensor
+        tanpa program indeks. P1 mengikuti rute panduan sampai akhir tanpa kendali motor.
       </p>
       <h3>Mode latihan</h3>
       <p>
@@ -532,7 +538,7 @@ function App() {
             icon={ListTree}
             value={String(track.selectedPlan)}
             options={track.plans.map((p, i) => ({ key: String(i), prefix: 'P' + p.number, title: p.name }))}
-            select={(key) => save({ ...track, selectedPlan: Number(key) })}
+            select={(key) => save(selectPlan(track, Number(key)))}
           />
           <Picker
             label="MULAI DARI"

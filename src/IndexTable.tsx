@@ -7,6 +7,8 @@ import {
   timers,
   stops,
   pattern,
+  patternIndex,
+  blankIndex,
   changeAction,
   motion,
   grippers,
@@ -17,7 +19,7 @@ import {
   type Program,
 } from './program'
 import { useRobot } from './runtime'
-import { type Track, markers } from './model'
+import { type Track, markers, useLibrary } from './model'
 
 const columns = {
   trigger: 'Trigger',
@@ -33,8 +35,6 @@ const columns = {
   speedB: 'Speed B',
   timerB: 'Timer B',
   line: 'Line',
-  follow: 'Follow',
-  modeB: 'Mode B',
   slot: 'Slot',
   cal: 'CAL',
 }
@@ -146,7 +146,7 @@ function RowEditor({
             <label>
               Pola sensor
               <select
-                value={patterns.indexOf(draft.mask)}
+                value={patternIndex(draft)}
                 onChange={(e) => set({ ...draft, ...pattern(Number(e.target.value)) })}
               >
                 <option value={-1} disabled>
@@ -154,7 +154,7 @@ function RowEditor({
                 </option>
                 {patterns.map((m, i) => (
                   <option key={i} value={i}>
-                    {i} · {maskText(m)}
+                    {i} · {maskText(m)} {pattern(i).logic}
                   </option>
                 ))}
               </select>
@@ -200,7 +200,7 @@ function RowEditor({
           <Button type="button" size="sm" variant="outline" onClick={() => set(mirror(draft))}>
             Mirror
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => set(instruction.parse({}))}>
+          <Button type="button" size="sm" variant="outline" onClick={() => set(blankIndex())}>
             Reset indeks
           </Button>
           <Button type="submit" size="sm" variant="blue" className="ml-auto">
@@ -222,6 +222,8 @@ export function IndexTable({
   change: (value: Program) => void
 }) {
   const [edit, setEdit] = useState<number | null>(null)
+  const save = useLibrary((s) => s.save)
+  const [cell, focusCell] = useState<string>()
   const origin = useRobot((s) => s.origin)
   const index = useRobot((s) => s.sim.index)
   const [copy, copyRow] = useState<Instruction>()
@@ -229,6 +231,112 @@ export function IndexTable({
     const rows = [...program.rows]
     rows[index] = row
     change({ ...program, rows })
+  }
+  function field(i: number, k: keyof typeof columns) {
+    const row = program.rows[i]
+    const name = columns[k] + ' i' + i
+    const value = row[k]
+    const onBlur = () => focusCell(undefined)
+    if (cell === name && typeof value === 'number' && k in sizes) {
+      const [min, max] = sizes[k as keyof typeof sizes]
+      return (
+        <input
+          autoFocus
+          aria-label={name}
+          type="number"
+          min={min}
+          max={max}
+          defaultValue={value}
+          onFocus={(e) => e.target.select()}
+          onClick={(e) => e.stopPropagation()}
+          onBlur={(e) => {
+            if (e.target.value && e.target.validity.valid && e.target.valueAsNumber !== value)
+              patch(i, { ...row, [k]: e.target.valueAsNumber })
+            onBlur()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') {
+              e.currentTarget.value = String(value)
+              e.currentTarget.blur()
+            }
+          }}
+        />
+      )
+    }
+    if (cell === name && k in options) {
+      return (
+        <select
+          autoFocus
+          aria-label={name}
+          value={value}
+          onBlur={onBlur}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const v = e.target.value
+            patch(i, { ...row, ...(k === 'action' ? changeAction(v as Instruction['action']) : { [k]: v }) })
+            onBlur()
+          }}
+        >
+          {options[k as keyof typeof options].map((v) => (
+            <option key={v}>{v}</option>
+          ))}
+        </select>
+      )
+    }
+    const pat = patternIndex(row)
+    return (
+      <button
+        aria-label={name}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (k === 'trigger' || (k === 'action' && row.action === 'JUMP TO')) setEdit(i)
+          else focusCell(name)
+        }}
+      >
+        {k === 'trigger' ? (
+          row.trigger === 'If Line Sensor' ? (
+            <>
+              {value} ({pat < 0 ? 'Kustom' : pat})<br />
+              <code>
+                {maskText(row.mask)} {row.logic}
+              </code>
+            </>
+          ) : row.trigger === 'Motion' ? (
+            <>
+              Motion
+              <br />
+              <span className="muted">Direct</span>
+            </>
+          ) : (
+            value + ' ' + row.threshold
+          )
+        ) : k === 'action' && row.action === 'JUMP TO' ? (
+          'JUMP TO P' + (row.jumpPlan || track.plans[track.selectedPlan].number) + ' i' + row.jump
+        ) : k === 'fan' && !value ? (
+          'OFF'
+        ) : (
+          value
+        )}
+      </button>
+    )
+  }
+  function cycle(i: number, k: 'delayUnit' | 'unitA' | 'unitB' | 'follow' | 'modeB') {
+    const row = program.rows[i],
+      values: readonly string[] = options[k]
+    const value = row[k]
+    return (
+      <button
+        className="idx-unit"
+        aria-label={k + ' i' + i}
+        onClick={(e) => {
+          e.stopPropagation()
+          patch(i, { ...row, [k]: values[(values.indexOf(value) + 1) % values.length] })
+        }}
+      >
+        {k === 'follow' ? 'FL.' + value : value === 'ms' && k !== 'delayUnit' ? '×2 ms' : value}
+      </button>
+    )
   }
   return (
     <>
@@ -294,7 +402,22 @@ export function IndexTable({
             />
           </label>
         )}
-        <span className="muted">Klik baris untuk mengedit</span>
+        <label>
+          Run Control
+          <select
+            value={track.hardware.mode}
+            onChange={(e) =>
+              save({
+                ...track,
+                hardware: { ...track.hardware, mode: e.target.value === 'PID' ? 'PID' : 'LQR' },
+              })
+            }
+          >
+            <option>LQR</option>
+            <option>PID</option>
+          </select>
+        </label>
+        <span className="muted">Klik sel untuk mengedit atau nomor indeks untuk semua setelan.</span>
       </div>
       <div className="overflow-auto plan-scroll">
         <table className="index-grid">
@@ -302,7 +425,7 @@ export function IndexTable({
             <tr>
               <th>Index</th>
               {keys.map((k) => (
-                <th key={k}>{columns[k]}</th>
+                <th key={k}>{k === 'slot' ? track.hardware.mode : columns[k]}</th>
               ))}
               <th>Salin</th>
             </tr>
@@ -316,33 +439,20 @@ export function IndexTable({
                 </td>
                 {keys.map((k) => (
                   <td key={k}>
-                    {k === 'trigger' && row.trigger === 'If Line Sensor' ? (
+                    {field(i, k)}
+                    {k === 'delay' && <> {cycle(i, 'delayUnit')}</>}
+                    {k === 'timerA' && (
                       <>
-                        {row.trigger}
-                        <br />
-                        <code>
-                          {maskText(row.mask)} {row.logic}
-                        </code>
+                        {' '}
+                        {cycle(i, 'unitA')} {cycle(i, 'follow')}
                       </>
-                    ) : k === 'fan' && !row.fan ? (
-                      'OFF'
-                    ) : (
-                      row[k]
                     )}
-                    {k === 'action' && row.action === 'JUMP TO'
-                      ? ' ' + (row.jumpPlan ? 'P' + row.jumpPlan + ' ' : '') + 'i' + row.jump
-                      : ''}
-                    {k === 'trigger' && row.trigger.startsWith('A') ? ' ' + row.threshold : ''}
-                    {k === 'brake'
-                      ? ' ms'
-                      : k === 'delay'
-                        ? ' ' + row.delayUnit
-                        : k === 'timerA' || k === 'timerB'
-                          ? ' ' +
-                            { ms: '×2 ms', cm: 'cm', encL: 'encL', encR: 'encR' }[
-                              k === 'timerA' ? row.unitA : row.unitB
-                            ]
-                          : ''}
+                    {k === 'timerB' && (
+                      <>
+                        {' '}
+                        {cycle(i, 'unitB')} {cycle(i, 'modeB')}
+                      </>
+                    )}
                   </td>
                 ))}
                 <td onClick={(e) => e.stopPropagation()}>

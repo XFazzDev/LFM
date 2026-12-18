@@ -8,14 +8,15 @@ import {
   mirror,
   motion,
   pattern,
-  patterns,
+  patternIndex,
+  blankIndex,
   stops,
   timers,
   triggers,
   type Instruction,
   type Program,
 } from './program'
-import { clamp, markers, useLibrary, type Track } from './model'
+import { selectPlan, clamp, markers, useLibrary, type Track } from './model'
 import type { Runtime } from './runtime'
 import { toast } from 'sonner'
 
@@ -110,7 +111,7 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
   const planRow: Row = {
     label: 'SET PLAN ' + plan.number,
     value: plan.name,
-    adjust: (d) => save({ selectedPlan: (t.selectedPlan + Math.sign(d) + t.plans.length) % t.plans.length }),
+    adjust: (d) => save(selectPlan(t, (t.selectedPlan + Math.sign(d) + t.plans.length) % t.plans.length)),
     select: () => {
       if (pg) {
         nav.index = 0
@@ -226,17 +227,17 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
       rows = [
         number(h.mode + ' NUM', n.slot + 1, 1, 5, (v) => (nav.slot = v - 1)),
         ...(h.mode === 'PID'
-          ? [tune('kp', 'Kp', 0, 999), tune('ki', 'Ki', 0, 999), tune('kd', 'Kd', 0, 999)]
+          ? [tune('kp', 'Kp', 0, 255), tune('ki', 'Ki', -99, 99), tune('kd', 'Kd', 0, 255)]
           : [
-              tune('qPos', 'Q pos', 0, 99999, ' k' + g.k.toFixed(1)),
+              tune('qPos', 'Q pos', 1, 99999, ' k' + g.k.toFixed(1)),
               tune('qRate', 'Q rate', 0, 99999, ' k' + g.d.toFixed(1)),
               tune('qInt', 'Q int', 0, 99999, ' k' + g.ki.toFixed(2)),
               tune('effort', 'R effort', 1, 9999),
-              tune('filter', 'Filter', 0, 100, 'ms'),
+              tune('filter', 'Filter', 0, 200, 'ms'),
             ]),
-        tune('dt', 'dT', 1, 50, 'ms'),
-        tune('max', 'Max Speed', 0, 255),
-        tune('min', 'Min Speed', -255, 0),
+        tune(h.mode === 'PID' ? 'pidDt' : 'dt', 'dT', 1, 1000, 'ms'),
+        tune(h.mode === 'PID' ? 'pidMax' : 'max', 'Max Speed', 0, 255),
+        tune(h.mode === 'PID' ? 'pidMin' : 'min', 'Min Speed', -255, 0),
         backRow,
       ]
       break
@@ -343,7 +344,8 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
           if (page === 'Reset Setting') save({ hardware: hardwareSchema.parse({}) })
           else if (pg)
             program({
-              rows: pg.rows.map(() => instruction.parse({ timerA: 0 })),
+              rows: pg.rows.map(blankIndex),
+              finishIndex: undefined,
               starts: {},
               cpActions: {},
               stop: 0,
@@ -396,11 +398,11 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
         }),
         item('Delete Index', () => {
           a.splice(index, 1)
-          a.push(instruction.parse({ timerA: 0 }))
+          a.push(blankIndex())
           commit()
         }),
         item('Insert Before', () => {
-          a.splice(index, 0, instruction.parse({ timerA: 0 }))
+          a.splice(index, 0, blankIndex())
           a.pop()
           commit()
         }),
@@ -425,7 +427,7 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
       }
       const field = (label: string, k: keyof Instruction, min = 0, max = 255) =>
         number(label, Number(r[k]), min, max, (v) => patch({ [k]: v }))
-      const mask = Math.max(0, patterns.indexOf(r.mask))
+      const mask = Math.max(0, patternIndex(r))
       const groups: [string, Row[]][] = [
         [
           'T Trigger',
@@ -529,7 +531,7 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
     ['Line', 'Follow', h.mode].includes(selected?.label)
   ) {
     const next = rows.findIndex(
-      (r) => r.label === { Line: 'Fan', Follow: 'Gripper', [h.mode]: 'CAL' }[selected.label],
+      (r) => r.label === { Line: 'Fan', Follow: 'CAL', [h.mode]: 'Gripper' }[selected.label],
     )
     if (next >= 0) nav.cursor = next
   } else if (key === 'OKL') selected?.select?.()

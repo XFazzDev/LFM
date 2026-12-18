@@ -1,3 +1,4 @@
+import runs from './techcup.rle?raw'
 import { freshMotion } from './hardware'
 import { drawTechnowars } from './technowars'
 import { runIndex, drive, motorTest, type Phase } from './indexed'
@@ -40,6 +41,16 @@ export async function rasterize(source: string) {
   const png = canvas.toDataURL()
   return png.length < 10000000 ? png : canvas.toDataURL('image/webp', 0.95)
 }
+// Reference threshold mask for the unmodified PDF. Native image resampling
+// differs by browser/GPU. Each big-endian run stores one color bit and 15 length bits.
+const techCupMask = new Uint8Array(WIDTH * HEIGHT)
+const binary = atob(runs)
+for (let i = 0, offset = 0; i < binary.length; i += 2) {
+  const run = (binary.charCodeAt(i) << 8) | binary.charCodeAt(i + 1)
+  const end = offset + (run & 32767)
+  techCupMask.fill(run >>> 15, offset, end)
+  offset = end
+}
 export function surfaceFor(track: Track, image: HTMLImageElement | null): Surface {
   const canvas = document.createElement('canvas')
   canvas.width = WIDTH
@@ -76,13 +87,22 @@ export function surfaceFor(track: Track, image: HTMLImageElement | null): Surfac
     }
   }
   ctx.restore()
+  const fixed =
+    track.builtin &&
+    track.lane &&
+    !p.invert &&
+    p.threshold === 128 &&
+    p.scale === 1 &&
+    !p.rotation &&
+    !p.offsetX &&
+    !p.offsetY
   const bitmap = ctx.getImageData(0, 0, WIDTH, HEIGHT)
   const pixels = bitmap.data
   const gray = new Uint8Array(WIDTH * HEIGHT)
   for (let i = 0; i < pixels.length; i += 4) {
     const luma = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114
     gray[i / 4] = Math.round(p.invert ? 255 - luma : luma)
-    const black = p.invert ? luma > p.threshold : luma <= p.threshold
+    const black = fixed ? techCupMask[i / 4] : p.invert ? luma > p.threshold : luma <= p.threshold
     pixels[i] = pixels[i + 1] = pixels[i + 2] = black ? 0 : 255
   }
   ctx.putImageData(bitmap, 0, 0)
@@ -248,6 +268,16 @@ export function advance(sim: Simulation, surface: Surface, track: Track, dt: num
   }
   if (plan.program) {
     runIndex(next, track, signals, surface)
+    const pg = plan.program
+    if (next.status === 'Selesai' && pg.finishIndex === pg.stop && track.finish) {
+      const order = markers(track).map((m) => m.id)
+      const expected = order.slice(order.indexOf(next.visited[0]))
+      if (
+        Math.hypot(next.pose.x - track.finish.x, next.pose.y - track.finish.y) > 3 ||
+        expected.some((id, i) => next.visited[i] !== id)
+      )
+        next.status = 'Finis belum tercapai'
+    }
     return next
   }
   if (track.lane && next.routeOffset !== null) {

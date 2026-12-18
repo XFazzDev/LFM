@@ -27,17 +27,33 @@ Pengujian dilakukan dari Start melalui keypad dan pengaturan pada simulator publ
 | --- | ---: | ---: | --- |
 | Zona Warna Terbalik, LQR, Stop 002 Speed A | 4,86 s | 4,848 s | Keduanya selesai |
 | Zona Warna Terbalik, PID, Stop 002 Speed A | 4,88 s | 4,833 s | Keduanya selesai |
-| Technowars 5, LQR, Stop 002 Speed A | 2,20 s | 1,729 s | Situs mencatat keluar lintasan. LFM kehilangan garis lebih awal saat menunggu 001. |
+| Technowars 5, LQR, Stop 002 Speed A | 2,20 s dan 2,32 s | 2,334 s | Keduanya keluar lintasan. Pada uji publik kedua dan di LFM, indeks terakhir 001 dan fase terakhir Cari garis pada 002. |
 
-Setiap angka publik adalah satu pembacaan dari layar. Waktu merupakan waktu simulasi. Zona dipakai saat menyetel model sehingga kecocokan waktu pada arena ini tidak mengukur akurasi secara umum. Technowars digambar ulang dari screenshot dan masih memiliki perbedaan geometri dan respons di tikungan. Tidak ada pembanding TechCup di daftar arena publik yang dicoba.
+Setiap angka publik adalah satu pembacaan dari layar. Waktu merupakan waktu simulasi. Zona dan Technowars dipakai saat menyetel model sehingga kecocokan waktu pada arena ini tidak mengukur akurasi secara umum. Skala efektif Technowars 8,6 mm/px disetel dari posisi dan waktu uji P4. Pada sekitar 0,83 detik robot di situs sudah melewati puncak tikungan pertama. Robot LFM masih berbelok. Technowars digambar ulang dari screenshot dan masih memiliki perbedaan geometri dan respons di tikungan. Tidak ada pembanding TechCup di daftar arena publik yang dicoba.
 
 ## Latihan TechCup
 
-- Pilih jalur merah atau biru dan ST Start. Profil baru membuka **P5 Start ke CP 01**. Profil lama mempertahankan plan pilihan pengguna. P5 menjalankan 31 cm, belok kanan 125° dan 26 cm mengikuti garis, menunggu sensor tengah dan menempuh 23 cm, lalu maju 244 pulsa roda kiri. Plan berhenti pada fase Action di i:003. Uji LQR bawaan mencapai CP 01 pada 3,023 s dan 3,025 s. Ini latihan satu sektor.
+Pilih ST Start dan setelan hardware bawaan. Memilih **TechCup Finish LQR** atau **TechCup Finish PID** mengaktifkan pengendali terkait. Jika nomor 6 atau 7 sudah digunakan, cari plan berdasarkan nama. Setelan yang diedit tetap disimpan per lintasan.
+
+| Jalur | Plan | Indeks yang dijalankan | Waktu simulasi LFM | Pemeriksaan |
+| --- | --- | --- | ---: | --- |
+| Merah | P6 LQR | 000–024 | 22,110 s | CP1–6 berurutan, finis |
+| Merah | P7 PID | 000–022 | 21,065 s | CP1–6 berurutan, finis |
+| Biru | P6 LQR | 000–022 | 23,670 s | CP1–6 berurutan, finis |
+| Biru | P7 PID | 000–021 | 22,783 s | CP1–6 berurutan, finis |
+
+Instruksi P6 dan P7 dioptimalkan secara terpisah untuk setiap jalur dari PDF. Setiap baris memakai Motion, perintah roda, Delay, Speed A, Timer A, slot kontrol, warna dan sisi garis. Kontrol memakai umpan balik sensor. Posisi dihitung oleh dua roda. Marker hanya dipakai untuk memeriksa hasil. Mengubah angka atau memulai di tengah lintasan bisa membuat robot gagal. Saat Stop di indeks akhir, status selesai mensyaratkan urutan marker yang benar dan posisi akhir dalam radius 3 px dari finis.
+
+Untuk menjaga hasil antarperangkat, ambang bawaan TechCup menggunakan hasil sampling tetap 800 × 640 dari gambar PDF. File `src/techcup.rle` memuat data biner dalam base64. Setiap 16 bit big-endian menyimpan bit warna hitam dan 15 bit panjang run, diurutkan mendatar dari kiri atas. Lintasan unggahan dan kalibrasi lain tetap diproses di browser.
+
+- Pilih jalur merah atau biru dan ST Start. Profil baru membuka **P6 TechCup Finish LQR**. Profil lama mempertahankan plan pilihan pengguna. P5 menjalankan 31 cm, belok kanan 125° dan 26 cm mengikuti garis, menunggu sensor tengah dan menempuh 23 cm, lalu maju 244 pulsa roda kiri. Plan berhenti pada fase Action di i:003. Uji LQR bawaan mencapai CP 01 pada 3,023 s dan 3,025 s. Ini latihan satu sektor.
 - P4 menguji perintah 10 cm. Odometri terbaca 100,11 mm pada kedua jalur. P3 menguji 250 hitungan Timer A selama 500 ms. P2 murni mengikuti sensor dan bisa kehilangan garis di percabangan awal. P1 melalui enam titik pada rute panduan dari PDF. P1 tidak memakai pengendali motor. Pusat rotasi kedua jalur di raster 800 × 640 diukur pada (398,5, 315).
 - Editor lintasan mengatur skala fisik dalam mm per piksel kanvas. TechCup memakai 7,5 mm/px. Pengaturan perangkat dan program tersimpan per lintasan di IndexedDB. Berkas Excel LFM membawa satu plan. Untuk memindahkan konfigurasi lintasan kustom gunakan .ichibot.json.
 
 ## Navigasi dan aturan
+
+- Di tabel, klik angka untuk mengedit, tekan Enter untuk menyimpan atau Esc untuk membatalkan. Klik label satuan untuk memilih satuan berikutnya. Nomor indeks membuka editor lengkap. Pola 0 menggunakan EQ dengan mask 1560. Indeks kosong mengikuti nilai P4 mulai i003, termasuk Delay 100 ms, roda 50/50 dan kecepatan A/B 90/10.
+- PID dan LQR memiliki dT dan batas motor terpisah untuk setiap slot. Kp dan Kd menerima 0–255, Ki menerima −99 hingga 99, dT menerima 1–1000 ms. Setelan lama disalin ke dua mode saat migrasi.
 
 - Pilih to MAIN MENU dengan DWNL tiga kali lalu OKL. Di HARDWARE buka Run Control, ubah LQR/PID dengan UPR, lalu buka Setting untuk mengatur slot 1–5. Motor DC menguji dua arah di tempat. Encoder menampilkan pulsa, jarak dan sudut. Tombol OKL mereset pembacaan. ADVANCE memuat Checkpoint, Mirror Plan, Plan Display, reset, kecepatan, Lost Line dan nama robot.
 - Di SET PLAN gunakan OKL untuk masuk, + atau − untuk indeks, ↓ untuk mengedit, OKR untuk kembali. Tahan OKL di indeks untuk Advance index. Pada baris Stop gunakan OKL untuk fase akhir. Tahan OKR di beranda sampai Ready to go dan lepaskan. Saat berjalan, tekan salah satu OK untuk berhenti. Gunakan Jeda di bawah kanvas untuk melanjutkan dari fase yang sama.

@@ -1809,3 +1809,24 @@ main.wrap {
 .idx-settings select {
   width: auto;
 }
+
+.index-grid .idx-unit {
+  color: #4b586c;
+  border-radius: 4px;
+  background: #64748b16;
+  padding: 2px 4px;
+}
+.index-grid td button {
+  text-align: inherit;
+}
+.index-grid td input[type='number'] {
+  width: 76px;
+}
+.plan-table .index-grid th {
+  color: #fff;
+  background: #4c5260;
+}
+.plan-table .index-grid td,
+.plan-table .index-grid th {
+  padding: 9px;
+}

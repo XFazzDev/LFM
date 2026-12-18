@@ -1,5 +1,6 @@
-import { hardwareSchema } from './hardware'
-import { colorPlan, techCupSector, newProgram, programSchema, instruction } from './program'
+import { raceProgram } from './techcupPlan'
+import { hardwareSchema, separatePID } from './hardware'
+import { blankIndex, colorPlan, techCupSector, newProgram, programSchema, instruction } from './program'
 import { z } from 'zod'
 import { create } from 'zustand'
 import { get, set } from 'idb-keyval'
@@ -60,6 +61,7 @@ const step = z.object({
   direction: z.enum(['Kiri', 'Kanan']).default('Kanan'),
 })
 export const planSchema = z.object({
+  raceMode: z.enum(['PID', 'LQR']).optional(),
   program: programSchema.optional(),
   number: z.number().int().positive(),
   name,
@@ -182,11 +184,12 @@ function circuit(simple: boolean): Track {
 function technowars() {
   const t = blankTrack('', 'Technowars 5')
   t.id = 'technowars'
-  t.mmPerPx = 4050 / 640
+  // Effective scale fitted to the screenshot and public P4 timing.
+  t.mmPerPx = 8.6
   t.builtin = true
-  t.start = { x: 269.6, y: 604.35, heading: 270 }
+  t.start = { x: 269.55, y: 599.4, heading: 270 }
   t.finish = { x: 319, y: 54, heading: 270 }
-  t.sensorConfig = sensorConfig.parse({ spacingPx: 1.5, widthPx: 1, forwardPx: 26, curved: true })
+  t.sensorConfig = sensorConfig.parse({ spacingPx: 1.6, widthPx: 1, forwardPx: 21, curved: true })
   t.plans = [
     newPlan(t, 1, 'Ikuti sensor', 60),
     { number: 4, name: 'Ganti warna garis', steps: [], program: colorPlan() },
@@ -207,7 +210,7 @@ function techCup(lane: Lane): Track {
   // Simulation pixels at 800 px per 6 m of track, adjustable in the editor.
   track.sensorConfig = sensorConfig.parse({ spacingPx: 1.5, widthPx: 1, forwardPx: 19, curved: true })
   track.plans = [newPlan(track, 1, 'Rute panduan', 45), newPlan(track, 2, 'Ikuti sensor', 35)]
-  track.selectedPlan = 4
+  track.selectedPlan = 5
   return track
 }
 function zone() {
@@ -224,6 +227,10 @@ function zone() {
   })
   t.plans = [{ number: 4, name: 'Ganti warna garis', steps: [], program: colorPlan() }]
   return t
+}
+export function selectPlan(track: Track, selectedPlan: number) {
+  const mode = track.plans[selectedPlan].raceMode
+  return { ...track, selectedPlan, hardware: mode ? { ...track.hardware, mode } : track.hardware }
 }
 function upgrade(t: Track): Track {
   if (!t.hardware) {
@@ -273,6 +280,55 @@ function upgrade(t: Track): Track {
     t = {
       ...t,
       plans: [...t.plans, { number: 5, name: 'Start ke CP 01', steps: [], program: techCupSector() }],
+    }
+  }
+  if (
+    t.id === 'technowars' &&
+    t.builtin &&
+    t.mmPerPx === 4050 / 640 &&
+    t.start.y === 604.35 &&
+    t.sensorConfig.forwardPx === 26
+  ) {
+    const ref = technowars()
+    t = { ...t, start: ref.start, mmPerPx: ref.mmPerPx, sensorConfig: ref.sensorConfig }
+  }
+  if (t.hardware.profiles.some((p) => p.pidDt === undefined)) {
+    t = { ...t, hardware: { ...t.hardware, profiles: t.hardware.profiles.map(separatePID) } }
+    // Only migrate untouched factory values. Keep user-edited rows and plans.
+    if (t.builtin && ['zone', 'technowars'].includes(t.id)) {
+      const oldBlank = instruction.parse({ speedA: 80, timerA: 250 })
+      const old2 = { ...colorPlan().rows[2], speedB: 40 }
+      t.plans = t.plans.map((p) => {
+        if (p.number !== 4 || !p.program) return p
+        return {
+          ...p,
+          program: {
+            ...p.program,
+            rows: p.program.rows.map((r, i) => {
+              if (i === 2 && JSON.stringify(r) === JSON.stringify(old2)) return { ...r, speedB: 10 }
+              return i > 2 && i > p.program!.stop && JSON.stringify(r) === JSON.stringify(oldBlank)
+                ? blankIndex()
+                : r
+            }),
+          },
+        }
+      })
+    }
+  }
+  if (t.builtin && t.lane) {
+    const lane = t.lane
+    for (const raceMode of ['LQR', 'PID'] as const) {
+      if (t.plans.length >= 99 || t.plans.some((p) => p.raceMode === raceMode)) continue
+      let number = raceMode === 'LQR' ? 6 : 7
+      while (t.plans.some((p) => p.number === number)) number++
+      const preset = {
+        number,
+        raceMode,
+        name: 'TechCup Finish ' + raceMode,
+        steps: [],
+        program: raceProgram(lane, raceMode),
+      }
+      t = { ...t, plans: [...t.plans, preset] }
     }
   }
   return t

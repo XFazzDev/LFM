@@ -30,7 +30,7 @@ def exercise(page, directory):
 
     def run(seconds):
         button("Jalankan").click()
-        expect(page.locator(".stop-result")).to_contain_text("Plan selesai", timeout=9000)
+        expect(page.locator(".stop-result")).to_contain_text("Plan selesai", timeout=35000)
         expect(page.locator(".stop-result")).to_contain_text(seconds + " s")
 
     lcd = page.locator(".lcd")
@@ -61,6 +61,14 @@ def exercise(page, directory):
         run("3.02")
         expect(lcd).to_contain_text("CP 01")
         expect(page.locator(".telemetry").first).to_contain_text("i:003")
+        for plan, mode, seconds in [
+            ("P6", "LQR", "22.11" if lane == "Merah" else "23.67"),
+            ("P7", "PID", "21.07" if lane == "Merah" else "22.78"),
+        ]:
+            select(1, plan)
+            expect(page.locator(".odo")).to_contain_text(mode)
+            run(seconds)
+            expect(lcd).to_contain_text("FINISH")
     button("Reset").click()
     keys("dddoddodo")
     expect(lcd).to_contain_text("Motor DC")
@@ -107,6 +115,11 @@ def exercise(page, directory):
     expect(lcd).to_contain_text("SET PLAN 4")
     table()
     expect(page.locator("tbody tr")).to_have_count(151)
+    expect(page.locator("tbody tr").nth(3)).to_contain_text("If Line Sensor (0)")
+    page.get_by_role("button", name="Left i3", exact=True).click()
+    page.get_by_role("spinbutton", name="Left i3", exact=True).fill("-76")
+    page.keyboard.press("Enter")
+    expect(page.locator("tbody tr").nth(3)).to_contain_text("-76")
     button("Edit indeks 1").click()
     page.get_by_label("Timer A", exact=True).fill("533")
     button("Simpan").click()
