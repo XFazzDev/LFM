@@ -1833,13 +1833,14 @@ main.wrap {
 
 /* The plan and its settings scroll independently from the index grid. */
 .plan-table:has(.index-grid) {
+  container-type: inline-size;
   background: white;
   color: #101015;
   --mute: #757580;
 }
 .plan-table:has(.index-grid) .plan-head {
-  padding: 10px 14px 3px;
-  font-size: 15px;
+  padding: 0.52em 0.8em 0.1em;
+  font-size: clamp(15px, 1.68cqw, 18px);
 }
 .plan-settings {
   display: flex;
@@ -1849,7 +1850,8 @@ main.wrap {
   border-radius: 10px 10px 0 0;
   background: #fcfcfd;
   scrollbar-color: #dcdce0 #fafafa;
-  padding-bottom: 7px;
+  padding-bottom: 0.9em;
+  font-size: clamp(12px, 1.49cqw, 16px);
 }
 .plan-settings strong,
 .plan-settings label {
@@ -1857,8 +1859,8 @@ main.wrap {
   align-items: center;
   gap: 6px;
   border-right: 1px solid #e4e4e8;
-  padding: 10px 16px;
-  font-size: 12px;
+  padding: 0.82em 1.4em;
+  font-size: 0.94em;
   font-weight: 550;
   letter-spacing: 0.03em;
   color: #71717c;
@@ -1866,7 +1868,7 @@ main.wrap {
 .plan-settings strong {
   color: #de2023;
   background: #fafafa;
-  font-size: 13px;
+  font-size: 1em;
   letter-spacing: 0;
 }
 .plan-settings label:focus-within,
@@ -1879,7 +1881,7 @@ main.wrap {
   padding: 0;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 1.075em;
   color: #111;
   font-weight: 600;
   cursor: pointer;
@@ -1894,29 +1896,31 @@ main.wrap {
 }
 .index-heading {
   background: #fafafa;
-  padding: 16px 20px;
-  font-size: 16px;
+  padding: 0.9em 1em;
+  font-size: clamp(16px, 1.87cqw, 20px);
 }
 .index-heading span {
   color: #757580;
-  font-size: 14px;
+  font-size: 0.9em;
   margin-left: 5px;
 }
 .plan-table .index-grid {
   text-align: center;
-  font-size: clamp(12px, 0.9vw, 15px);
+  table-layout: fixed;
+  width: 106.625em;
+  font-size: clamp(12px, 1.491cqw, 16px);
   line-height: 1.3;
   border-collapse: separate;
   border-spacing: 0;
 }
 .plan-table .index-grid td,
 .plan-table .index-grid th {
-  padding: 4px 7px;
+  padding: 0.18em 0.32em;
   border: 0;
   border-bottom: 1px solid #efeff1;
 }
 .plan-table .index-grid th {
-  padding-block: 11px;
+  padding-block: 0.8em;
   background: #52525d;
   font-weight: 750;
 }
@@ -1928,7 +1932,6 @@ main.wrap {
   background: #4e585b;
 }
 .index-grid td:first-child {
-  min-width: 4em;
   z-index: 1;
   color: #e02020;
   font-weight: 550;
@@ -1936,8 +1939,6 @@ main.wrap {
 .index-grid td:nth-child(2) {
   text-align: left;
   white-space: normal;
-  min-width: 9.65em;
-  width: 9.65em;
 }
 .index-grid td:nth-child(2) :is(span, code) {
   color: #71717d;
@@ -1948,7 +1949,6 @@ main.wrap {
   white-space: nowrap;
 }
 .index-grid td:nth-child(3) {
-  min-width: 5.4em;
   white-space: normal;
 }
 .index-grid td:nth-child(n + 3):nth-child(-n + 7) {
@@ -1966,7 +1966,7 @@ main.wrap {
 }
 .index-grid .idx-unit {
   color: #676d77;
-  padding: 0 5px;
+  padding: 0 0.25em;
 }
 .index-grid td button {
   min-height: 1.45em;
@@ -1978,22 +1978,181 @@ main.wrap {
   background: #e4f2ff;
 }
 .plan-actions {
-  padding: 10px;
-  background: #040919;
+  font-size: clamp(13px, 1.49cqw, 16px);
+  padding: 0.78em 0.5em;
+  gap: 0.75em;
+  background: #030818;
   color: #f1f5f9;
   --control: transparent;
   --hover: #182335;
   --line: #283344;
 }
 .plan-actions button {
-  font-size: 13px;
+  font-size: 1em;
 }
-.plan-actions button:nth-child(1),
-.plan-actions button:nth-child(2) {
-  order: 1;
+
+.plan-actions button {
+  height: 2.35em;
+  padding-inline: 0.72em;
+  font-weight: 550;
+  border-radius: 5px;
 }
-@media (min-width: 1024px) {
-  .workspace.plan .plan-scroll {
-    max-height: clamp(280px, calc(100dvh - 530px), 620px);
+.plan-actions button:last-of-type {
+  color: #9aa9bd;
+}
+.plan-table .index-grid td :is(input[type='number'], select) {
+  width: 100%;
+  padding: 0;
+  font: inherit;
+}
+.index-grid td:nth-child(2) strong,
+.plan-head strong,
+.index-heading strong {
+  font-weight: 620;
+}
+.index-grid td:nth-child(2) code {
+  letter-spacing: -0.02em;
+}
+.index-grid td:nth-child(2) button {
+  width: 100%;
+}
+.plan-table .index-grid td:nth-child(3) {
+  padding-inline: 0.1em;
+  letter-spacing: -0.02em;
+}
+.index-grid td:nth-child(3) button {
+  overflow-wrap: normal;
+  max-width: 5em;
+}
+.index-grid td:nth-child(9) {
+  white-space: normal;
+}
+.index-grid td:nth-child(2) button {
+  max-width: 8.5em;
+}
+.plan-settings::-webkit-scrollbar {
+  height: 15px;
+}
+.plan-settings::-webkit-scrollbar-thumb {
+  background: #e3e3e7;
+  border-radius: 6px;
+}
+.column-jumps {
+  display: none;
+}
+@container (max-width:800px) {
+  .column-jumps {
+    display: flex;
+    gap: 5px;
+    padding: 6px;
+    justify-content: space-evenly;
+    flex-wrap: wrap;
+    border-top: 1px solid #e4e4e8;
+  }
+  .column-jumps button {
+    color: #144e75;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 3px;
+  }
+  .index-heading {
+    padding: 10px;
+  }
+}
+.index-grid td:nth-child(3) button {
+  line-height: 1.42;
+}
+.index-grid td:nth-child(5) input[type='number'],
+.index-grid td:nth-child(11) input[type='number'],
+.index-grid td:nth-child(13) input[type='number'] {
+  max-width: 4em;
+}
+.plan-table .index-grid td:nth-child(6),
+.plan-table .index-grid th:nth-child(6) {
+  padding-inline: 0;
+}
+.index-grid tr[data-active='true'] td {
+  box-shadow: none;
+}
+.workspace.plan .plan-scroll:has(.index-grid) {
+  max-height: clamp(320px, 44vh, 650px);
+  scrollbar-color: #c9cbd1 transparent;
+}
+.more-plans {
+  position: relative;
+  margin-left: auto;
+}
+.more-plans summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.4em;
+}
+.more-plans div {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  display: grid;
+  gap: 6px;
+  background: #101929;
+  padding: 8px;
+  border-radius: 8px;
+  z-index: 4;
+}
+.more-plans div button {
+  color: white !important;
+}
+.marker-options {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  background: #f0f7ff;
+  color: #374962;
+  font-size: 12px;
+}
+.marker-options button {
+  white-space: nowrap;
+  text-decoration: underline;
+}
+.expand-table {
+  margin-left: auto;
+}
+.workspace.plan.wide-table {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wide-table .map-panel {
+  display: none;
+}
+.wide-table .monitor {
+  border-radius: 0 0 15px 15px;
+}
+@media (min-width: 1024px) and (max-width: 1380px) {
+  .workspace.plan:not(.wide-table) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, max(63%, min(81.5vw, 840px)));
+  }
+  .workspace.plan .monitor {
+    padding: 10px;
+  }
+}
+@media (max-width: 1023px) {
+  .expand-table {
+    display: none;
+  }
+}
+@container (max-width:480px) {
+  .plan-actions {
+    gap: 4px;
+    padding: 8px 3px;
+    font-size: 12px;
+  }
+  .plan-actions button {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .plan-actions button svg {
+    display: none;
+  }
+  .index-heading span {
+    font-size: 12px;
   }
 }

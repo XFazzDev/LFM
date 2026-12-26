@@ -1,11 +1,12 @@
 import { referencePlan } from './backup'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { screen } from './lcd'
 import { readPlan, download } from './workbook'
 import { memo } from 'react'
 import { toast } from 'sonner'
+import { PidSettings } from './PidSettings'
 import { IndexTable } from './IndexTable'
-import { newProgram, patternIndex } from './program'
+import { newProgram, patternIndex, instruction, pattern, changeAction } from './program'
 import { useEffect, useRef } from 'react'
 import {
   Download,
@@ -403,9 +404,43 @@ export function Robot({ track, press }: { track: Track; press: (key: string, hel
   )
 }
 
+// Marker plans run on checkpoints. Editing their index view creates a separate motor program.
+function indexDraft(plan: Plan, track: Track) {
+  if (plan.program) return plan.program
+  if (plan.number === 1 || plan.number === 4)
+    return referencePlan(
+      plan.number,
+      track.checkpoints.map((c) => c.id),
+    ).program!
+  const pg = newProgram(plan.steps[0]?.speed)
+  const sensors = { Garis: 22, Kosong: 21, Kiri: 15, Tengah: 0, Kanan: 8, Semua: 0 }
+  for (const [i, step] of plan.steps.slice(0, 151).entries()) {
+    const turn = step.action === 'Turn'
+    const stop = step.action === 'Stop'
+    if (step.checkpoint !== 'start') pg.starts[step.checkpoint] = i
+    pg.rows[i] = instruction.parse({
+      trigger: step.condition === 'Semua' ? 'Motion' : 'If Line Sensor',
+      ...pattern(sensors[step.condition]),
+      ...(turn ? changeAction(step.direction === 'Kiri' ? 'Turn LEFT' : 'Turn RIGHT') : {}),
+      delay: turn ? 100 : 0,
+      line: step.action === 'Color' ? 'WHITE' : 'BLACK',
+      speedA: stop ? 0 : step.speed,
+      timerA: stop ? 0 : 250,
+      speedB: 10,
+    })
+    pg.stop = i
+    if (stop) break
+  }
+  return pg
+}
+
 export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
   const plan = track.plans[track.selectedPlan]
   const points = markers(track)
+  const draft = useMemo(() => indexDraft(plan, track), [plan, track.checkpoints])
+  const [marker, setMarker] = useState(false)
+  useEffect(() => setMarker(false), [track.selectedPlan])
+  const showMarker = marker && !plan.program
   const save = useLibrary((s) => s.save)
   function change(data: Partial<Plan>) {
     const plans = track.plans.map((p) => (p === plan ? { ...p, ...data } : p))
@@ -446,7 +481,7 @@ export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
         <strong>
           P{plan.number} · {plan.name}
         </strong>
-        {!plan.program && (
+        {showMarker && (
           <input
             className="grow min-w-24 w-24"
             aria-label="Nama plan"
@@ -463,12 +498,28 @@ export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
           />
         )}
       </div>
-      {plan.program ? (
+      {!plan.program && (
+        <div className="marker-options">
+          <button onClick={() => setMarker(!marker)}>{showMarker ? 'Tabel indeks' : 'Edit marker'}</button>
+          {!marker && (
+            <span>
+              {[1, 4].includes(plan.number) ? 'Preset ICHIBOT' : 'Draf indeks'} · Mengedit indeks menyimpan
+              salinan baru. Plan marker tetap utuh.
+            </span>
+          )}
+        </div>
+      )}
+      {!showMarker ? (
         <IndexTable
           key={plan.number}
           track={track}
-          program={plan.program}
-          change={(program) => change({ program })}
+          program={draft}
+          change={(program) => {
+            if (plan.program) return change({ program })
+            if (track.plans.length >= 99) return toast.error('Slot plan penuh.')
+            append({ number, name: plan.name.slice(0, 70) + ' · Indeks', steps: [], program })
+            toast.success('Disimpan sebagai P' + number)
+          }}
         />
       ) : (
         <>
@@ -576,25 +627,15 @@ export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
         </>
       )}
       <div className="plan-actions flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" onClick={add} disabled={track.plans.length >= 99}>
-          <Plus size={14} />
-          Plan marker
-        </Button>
-
-        <Button
-          size="sm"
-          variant="blue"
-          disabled={track.plans.length >= 99}
-          onClick={() => append({ number, name: 'Indeks ' + number, steps: [], program: newProgram() })}
-        >
-          + Plan indeks
-        </Button>
         <Button
           size="sm"
           variant="outline"
           onClick={async () => {
             try {
-              await download(plan, track)
+              await download(
+                !plan.program && !showMarker ? { ...plan, program: draft, steps: [] } : plan,
+                track,
+              )
             } catch {
               toast.error('Ekspor gagal.')
             }
@@ -615,6 +656,26 @@ export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
             Data bawaan
           </Button>
         )}
+        <details className="more-plans">
+          <summary aria-label="Tambah plan">
+            <Plus size={17} />
+          </summary>
+          <div>
+            {' '}
+            <Button size="sm" variant="outline" onClick={add} disabled={track.plans.length >= 99}>
+              <Plus size={14} />
+              Plan marker
+            </Button>
+            <Button
+              size="sm"
+              variant="blue"
+              disabled={track.plans.length >= 99}
+              onClick={() => append({ number, name: 'Indeks ' + number, steps: [], program: newProgram() })}
+            >
+              + Plan indeks
+            </Button>
+          </div>
+        </details>
         <input
           type="file"
           ref={file}
@@ -636,6 +697,7 @@ export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
         />
       </div>
 
+      {track.hardware.mode === 'PID' && !showMarker && <PidSettings track={track} />}
       {choices.length > 0 && (
         <Modal title="Pilih plan dari backup" close={() => choose([])}>
           <p className="mb-3">Salin ke P{number} tanpa menimpa plan lama.</p>

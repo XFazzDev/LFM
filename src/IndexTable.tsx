@@ -1,5 +1,4 @@
-import { PidSettings } from './PidSettings'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button, Modal } from './ui'
 import {
   logic,
@@ -224,6 +223,13 @@ export function IndexTable({
   program: Program
   change: (value: Program) => void
 }) {
+  const grid = useRef<HTMLDivElement>(null)
+  function scrollColumn(column: number) {
+    const scroller = grid.current
+    const heads = scroller?.querySelectorAll('th')
+    if (scroller && heads)
+      scroller.scrollLeft = column === 0 ? 0 : heads[column].offsetLeft - heads[0].offsetWidth
+  }
   const [edit, setEdit] = useState<number | null>(null)
   const save = useLibrary((s) => s.save)
   const [cell, focusCell] = useState<string>()
@@ -357,7 +363,7 @@ export function IndexTable({
             key={plan.name}
             maxLength={80}
             defaultValue={plan.name}
-            style={{ width: Math.max(12, plan.name.length + 1) + 'ch' }}
+            style={{ width: Math.max(12, plan.name.length * 0.86) + 'ch' }}
             onBlur={(e) => {
               const name = e.target.value.trim() || plan.name
               e.target.value = name
@@ -468,12 +474,24 @@ export function IndexTable({
           </select>
         </label>
       </div>
-      {track.hardware.mode === 'PID' && <PidSettings track={track} />}
+
       <div className="index-heading">
         <strong>Data Index ({program.rows.length}/151)</strong> <span>— klik cell untuk mengedit</span>
       </div>
-      <div className="overflow-auto plan-scroll">
+      <div className="column-jumps">
+        <button onClick={() => scrollColumn(0)}>Trigger</button>
+        <button onClick={() => scrollColumn(2)}>Action</button>
+        <button onClick={() => scrollColumn(5)}>Motor</button>
+        <button onClick={() => scrollColumn(9)}>Speed A</button>
+        <button onClick={() => scrollColumn(11)}>Speed B</button>
+      </div>
+      <div ref={grid} className="overflow-auto plan-scroll relative" tabIndex={0} aria-label="Data indeks">
         <table className="index-grid">
+          <colgroup>
+            {[58, 152, 89, 72, 123, 40, 82, 74, 98, 90, 192, 94, 176, 90, 72, 60, 144].map((width, i) => (
+              <col key={i} style={{ width: width / 16 + 'em' }} />
+            ))}
+          </colgroup>
           <thead>
             <tr>
               <th>Index</th>

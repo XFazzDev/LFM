@@ -120,7 +120,8 @@ const info = {
       </p>
       <p>
         Ini simulasi latihan. Respons motor, PID/LQR dan ADC merupakan perkiraan. Fan dan Gripper hanya
-        indikator. Import Excel menerima backup SIMULATOR dan file LFM. Pilih satu plan untuk disalin ke slot baru. Lihat{' '}
+        indikator. Import Excel menerima backup SIMULATOR dan file LFM. Pilih satu plan untuk disalin ke slot
+        baru. Lihat{' '}
         <a
           className="underline"
           href="https://robotics.ichibot.id/docs/ultimate-5-max"
@@ -372,6 +373,23 @@ function App() {
     }
   })
   const [view, setView] = useState('robot')
+  const requestedTable = useRef(new URLSearchParams(location.search).get('table'))
+  useLayoutEffect(() => {
+    const number = Number(requestedTable.current)
+    if (status !== 'ready' || ![1, 4].includes(number)) return
+    requestedTable.current = null
+    const target = tracks.find((t) => t.id === 'technowars')
+    const i = target?.plans.findIndex((p) => p.number === number)
+    if (target && i !== undefined && i >= 0) {
+      save(selectPlan(target, i))
+      setView('plan')
+      const url = new URL(location.href)
+      url.searchParams.delete('table')
+      history.replaceState(null, '', url)
+      requestAnimationFrame(() => document.querySelector('.plan-table')?.scrollIntoView({ block: 'nearest' }))
+    }
+  }, [status, tracks, save])
+  const [expanded, expand] = useState(false)
   const [dialog, setDialog] = useState<WindowName>(null)
   const [editing, setEditing] = useState<Track>()
   const [zoom, setZoom] = useState(1)
@@ -573,7 +591,7 @@ function App() {
             {full ? <Minimize size={19} /> : <Maximize size={19} />}
           </Button>
         </section>
-        <div className={'workspace ' + view}>
+        <div className={'workspace ' + view + (view === 'plan' && expanded ? ' wide-table' : '')}>
           <section className="panel map-panel">
             <div className="map-title flex items-center">
               <MapIcon size={18} />
@@ -852,7 +870,20 @@ function App() {
                     Tabel plan
                   </TabsTrigger>
                 </TabsList>
-                <span className="model-name">{robotProfile.name}</span>
+                {view === 'plan' ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="expand-table"
+                    aria-label={expanded ? 'Tampilkan lintasan' : 'Perlebar tabel'}
+                    onClick={() => expand(!expanded)}
+                  >
+                    {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
+                    <span>{expanded ? 'Tampilkan lintasan' : 'Perlebar tabel'}</span>
+                  </Button>
+                ) : (
+                  <span className="model-name">{robotProfile.name}</span>
+                )}
               </div>
               <TabsContent value="robot" className="robot-view">
                 <Robot track={track} press={keypad} />
