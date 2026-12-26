@@ -1,4 +1,4 @@
-import { raceProgram } from './techcupPlan'
+import { priorPidProgram, raceProgram } from './techcupPlan'
 import { hardwareSchema, separatePID } from './hardware'
 import { blankIndex, colorPlan, techCupSector, newProgram, programSchema, instruction } from './program'
 import { z } from 'zod'
@@ -61,6 +61,7 @@ const step = z.object({
   direction: z.enum(['Kiri', 'Kanan']).default('Kanan'),
 })
 export const planSchema = z.object({
+  pidRevision: z.number().optional(),
   raceMode: z.enum(['PID', 'LQR']).optional(),
   program: programSchema.optional(),
   number: z.number().int().positive(),
@@ -317,6 +318,15 @@ function upgrade(t: Track): Track {
   }
   if (t.builtin && t.lane) {
     const lane = t.lane
+    t = {
+      ...t,
+      plans: t.plans.map((plan) => {
+        if (plan.raceMode !== 'PID' || plan.pidRevision) return plan
+        if (JSON.stringify(plan.program) !== JSON.stringify(priorPidProgram(lane)))
+          return { ...plan, raceMode: undefined }
+        return { ...plan, program: raceProgram(lane, 'PID'), pidRevision: 1 }
+      }),
+    }
     for (const raceMode of ['LQR', 'PID'] as const) {
       if (t.plans.length >= 99 || t.plans.some((p) => p.raceMode === raceMode)) continue
       let number = raceMode === 'LQR' ? 6 : 7
@@ -324,6 +334,7 @@ function upgrade(t: Track): Track {
       const preset = {
         number,
         raceMode,
+        pidRevision: raceMode === 'PID' ? 1 : undefined,
         name: 'TechCup Finish ' + raceMode,
         steps: [],
         program: raceProgram(lane, raceMode),

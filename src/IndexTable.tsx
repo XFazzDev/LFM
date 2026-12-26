@@ -1,3 +1,4 @@
+import { PidSettings } from './PidSettings'
 import { useState } from 'react'
 import { Button, Modal } from './ui'
 import {
@@ -419,6 +420,7 @@ export function IndexTable({
         </label>
         <span className="muted">Klik sel untuk mengedit atau nomor indeks untuk semua setelan.</span>
       </div>
+      {track.hardware.mode === 'PID' && <PidSettings track={track} />}
       <div className="overflow-auto plan-scroll">
         <table className="index-grid">
           <thead>

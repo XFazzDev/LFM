@@ -1,3 +1,4 @@
+import { pidTick } from './pid'
 import { paperMargin } from './technowars'
 import { matchesMask, type Instruction } from './program'
 import { gains, odometry } from './hardware'
@@ -18,8 +19,8 @@ function wheels(s: Simulation, t: Track, left: number, right: number, action = f
   const speed =
     action && h.rpm
       ? ((h.multiplier / 10) * 38 * Math.PI) / 60
-      : 13.9 - Math.max(0, (left + right) / 2 - 90) * 0.023
-  const response = action && h.rpm ? 0.25 : 0.08
+      : (h.mode === 'PID' ? 15.8 : 13.9) - Math.max(0, (left + right) / 2 - 90) * 0.023
+  const response = action && h.rpm ? 0.25 : h.mode === 'PID' ? 0.012 : 0.08
   s.wheelL += (clamp(left, -255, 255) * speed - s.wheelL) * response
   s.wheelR += (clamp(right, -255, 255) * speed - s.wheelR) * response
   const dl = s.wheelL / 1000,
@@ -55,14 +56,18 @@ export function motorTest(s: Simulation, t: Track) {
 export function drive(s: Simulation, t: Track, signals: boolean[], speed: number, slot: number) {
   const h = t.hardware,
     p = h.profiles[slot - 1]
-  const pid = h.mode === 'PID'
-  const dt = pid ? p.pidDt : p.dt,
-    min = pid ? p.pidMin : p.min,
-    max = pid ? p.pidMax : p.max
+  const { dt, min, max } = p
   const hits = signals.flatMap((on, i) => (on !== s.inverted ? [i - 6.5] : []))
   s.lostMs = hits.length ? 0 : s.lostMs + 1
   if (h.lost && s.lostMs >= h.lost) {
     finish(s, 'LOST LINE')
+    return
+  }
+  const ramp = { Off: 0, Slow: 170, Medium: 110, Fast: 40 }[h.throttle]
+  const v = s.phase === 'Speed A' && ramp ? speed * Math.min(1, 0.3 + (0.7 * s.phaseMs) / ramp) : speed
+  if (h.mode === 'PID') {
+    pidTick(s, p, hits, s.follow, v)
+    wheels(s, t, s.pidLeft, s.pidRight)
     return
   }
   if (!s.following || ++s.period >= dt) {
@@ -73,18 +78,16 @@ export function drive(s: Simulation, t: Track, signals: boolean[], speed: number
           ? hits[hits.length - 1]
           : hits.reduce((a, b) => a + b, 0) / hits.length
       : s.error
-    const filter = h.mode === 'LQR' ? p.filter : 0
+    const filter = p.filter
     const error = s.following && filter ? s.error + ((raw - s.error) * dt) / (dt + filter) : raw
     const rate = s.following ? ((error - s.error) * 2) / dt : 0
     s.integral = clamp(s.integral + (error * dt) / 1000, -10, 10)
-    const g = h.mode === 'LQR' ? gains(p) : { k: p.kp, d: p.kd, ki: p.ki }
-    s.correction = (h.mode === 'PID' ? 0.87 : 1) * (g.k * error + g.d * rate + g.ki * s.integral)
+    const g = gains(p)
+    s.correction = g.k * error + g.d * rate + g.ki * s.integral
     s.error = error
     s.period = 0
     s.following = true
   }
-  const ramp = { Off: 0, Slow: 170, Medium: 110, Fast: 40 }[h.throttle]
-  const v = s.phase === 'Speed A' && ramp ? speed * Math.min(1, 0.3 + (0.7 * s.phaseMs) / ramp) : speed
   wheels(s, t, clamp(v + s.correction, min, max), clamp(v - s.correction, min, max))
 }
 function begin(s: Simulation, phase: Phase) {
@@ -94,6 +97,7 @@ function begin(s: Simulation, phase: Phase) {
   s.phaseR = s.encR
   if (phase === 'Brake') {
     s.lostMs = s.matchMs = s.integral = s.correction = 0
+    s.pidLeft = s.pidRight = s.error = s.period = 0
     s.following = false
   }
 }
@@ -204,6 +208,9 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
       continue
     } else if (phase === 'Speed A' && progress(s, t, row.unitA) >= row.timerA) {
       if (stop && program.stopPhase === 'Speed A') return finish(s)
+      if (t.hardware.mode === 'PID' && row.timerB) {
+        s.integral = s.correction = s.error = s.period = s.lostMs = 0
+      }
       begin(s, 'Speed B')
       continue
     } else if (phase === 'Speed B') {

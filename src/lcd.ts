@@ -223,6 +223,7 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
           max,
           (v) => hw({ profiles: h.profiles.map((q, i) => (i === n.slot ? { ...q, [k]: v } : q)) }),
           unit,
+          k === 'pidMin' || k === 'min' ? -1 : 1,
         )
       rows = [
         number(h.mode + ' NUM', n.slot + 1, 1, 5, (v) => (nav.slot = v - 1)),
@@ -537,6 +538,9 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
   } else if (key === 'OKL') selected?.select?.()
   else if (key === 'UPL' || key === 'DWNL')
     nav.cursor = (cursor + rows.length + (key === 'UPL' ? -1 : 1)) % rows.length
-  else if (key === 'UPR' || key === 'DWNR') selected?.adjust?.((key === 'UPR' ? 1 : -1) * (long ? 5 : 1))
+  else if (key === 'UPR' || key === 'DWNR') {
+    const repeat = page === 'Setting' && h.mode === 'PID' ? (cursor >= 1 && cursor <= 3 ? 10 : 1) : 5
+    selected?.adjust?.((key === 'UPR' ? 1 : -1) * (long ? repeat : 1))
+  }
   return { nav, rows, title, command, origin }
 }

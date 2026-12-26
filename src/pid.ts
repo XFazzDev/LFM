@@ -1,0 +1,35 @@
+import type { Motion, Profile } from './hardware'
+
+// Sensor coordinates in half-pitches. Positive error means the line is on the left.
+// Center tracking prioritizes the nearest hit instead of averaging separate branches.
+export function lineError(hits: number[], follow: string, last: number) {
+  if (!hits.length) return last
+  const centered = hits.includes(-0.5) && hits.includes(0.5)
+  if (follow === 'CENTER') {
+    if (centered) return 0
+    const near = hits.reduce((a, b) => (Math.abs(a) < Math.abs(b) ? a : b))
+    return Math.abs(near) === 6.5 ? -16 * Math.sign(near) : -2 * near
+  }
+  const edge = follow === 'LEFT' ? hits[0] : hits[hits.length - 1]
+  if (Math.abs(edge) === 0.5 && centered) return 0
+  const distance = 2 * Math.abs(edge)
+  return -Math.sign(edge) * (distance === 13 ? 13 : Math.max(1, distance - 1))
+}
+
+// One 1 ms simulation tick. Hold both commands between controller updates.
+// The PID timing and steering model are calibrated against simulator traces.
+export function pidTick(s: Motion, p: Profile, hits: number[], follow: string, speed: number) {
+  if (++s.period <= p.pidDt) return
+  const seconds = s.period / 1000
+  s.period = 0
+  const e = lineError(hits, follow, s.error)
+  const centered = hits.some((x) => Math.abs(x) === 0.5)
+  s.integral = centered ? 0 : s.integral + e * seconds
+  const u = p.kp * e + p.ki * s.integral + (p.kd * (e - s.error)) / seconds
+  s.correction = u
+  s.error = e
+  const motor = (delta: number) =>
+    Math.trunc(Math.max(p.pidMin, Math.min(p.pidMax, speed + delta * (delta < 0 ? 1.7 : 1))))
+  s.pidLeft = motor(-u)
+  s.pidRight = motor(u)
+}

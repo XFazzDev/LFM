@@ -26,10 +26,26 @@ Pengujian dilakukan dari Start melalui keypad dan pengaturan pada simulator publ
 | Arena dan kondisi | Waktu tampilan publik | Waktu mesin LFM | Hasil |
 | --- | ---: | ---: | --- |
 | Zona Warna Terbalik, LQR, Stop 002 Speed A | 4,86 s | 4,848 s | Keduanya selesai |
-| Zona Warna Terbalik, PID, Stop 002 Speed A | 4,88 s | 4,833 s | Keduanya selesai |
+| Zona Warna Terbalik, PID, Stop 002 Speed A | 4,88 s | 4,892 s | Keduanya selesai |
 | Technowars 5, LQR, Stop 002 Speed A | 2,20 s dan 2,32 s | 2,334 s | Keduanya keluar lintasan. Pada uji publik kedua dan di LFM, indeks terakhir 001 dan fase terakhir Cari garis pada 002. |
 
 Setiap angka publik adalah satu pembacaan dari layar. Waktu merupakan waktu simulasi. Zona dan Technowars dipakai saat menyetel model sehingga kecocokan waktu pada arena ini tidak mengukur akurasi secara umum. Skala efektif Technowars 8,6 mm/px disetel dari posisi dan waktu uji P4. Pada sekitar 0,83 detik robot di situs sudah melewati puncak tikungan pertama. Robot LFM masih berbelok. Technowars digambar ulang dari screenshot dan masih memiliki perbedaan geometri dan respons di tikungan. Tidak ada pembanding TechCup di daftar arena publik yang dicoba.
+
+## Profil PID Chios 8.5.2
+
+Biner aplikasi yang diperiksa memuat label Chios v8.5.2 dan enam tabel berurutan mulai offset 0x1968. Nilai ini sesuai dengan lima slot di LFM. Batas bawah disimpan sebagai magnitudo dan ditampilkan negatif.
+
+| PID | Kp | Ki | Kd | dT (ms) | Min | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4 | 4 | 10 | 2 | -100 | 230 |
+| 2 | 6 | 6 | 20 | 2 | -150 | 255 |
+| 3 | 8 | 10 | 30 | 2 | -170 | 255 |
+| 4 | 10 | 16 | 40 | 2 | -200 | 255 |
+| 5 | 13 | 18 | 50 | 2 | -255 | 255 |
+
+Untuk mengedit, buka Tabel plan pada plan indeks, pilih Run Control PID lalu PID NUM. Reset slot mengembalikan enam nilai di satu slot. Kolom PID pada indeks menentukan slot yang digunakan robot.
+
+Algoritme LFM diimplementasikan secara mandiri. Uji perintah roda memakai tujuh sampel dari [simulator pembanding](https://github.com/Arief2202/Ichibot-Simulator/tree/efc2d297bf308c6d1ea0e9a537b1461080fac23f), V 80 dan PID 3. Pada model ini pengendali memperbarui perintah ketika waktu yang berlalu melebihi dT, sehingga dT 2 menghasilkan interval efektif 3 ms. Integral kembali nol saat sensor tengah aktif. Model roda PID memakai faktor kecepatan 15,8 dan respons 0,012 per langkah 1 ms, disetel pada Zona Warna. Parameter model gerak dan rumus kontrol belum diverifikasi terhadap robot fisik. Data biner tidak disertakan.
 
 ## Latihan TechCup
 
@@ -38,9 +54,9 @@ Pilih ST Start dan setelan hardware bawaan. Memilih **TechCup Finish LQR** atau 
 | Jalur | Plan | Indeks yang dijalankan | Waktu simulasi LFM | Pemeriksaan |
 | --- | --- | --- | ---: | --- |
 | Merah | P6 LQR | 000–024 | 22,110 s | CP1–6 berurutan, finis |
-| Merah | P7 PID | 000–022 | 21,065 s | CP1–6 berurutan, finis |
+| Merah | P7 PID | 000–020 | 24,398 s | CP1–6 berurutan, finis |
 | Biru | P6 LQR | 000–022 | 23,670 s | CP1–6 berurutan, finis |
-| Biru | P7 PID | 000–021 | 22,783 s | CP1–6 berurutan, finis |
+| Biru | P7 PID | 000–021 | 24,275 s | CP1–6 berurutan, finis |
 
 Instruksi P6 dan P7 dioptimalkan secara terpisah untuk setiap jalur dari PDF. Setiap baris memakai Motion, perintah roda, Delay, Speed A, Timer A, slot kontrol, warna dan sisi garis. Kontrol memakai umpan balik sensor. Posisi dihitung oleh dua roda. Marker hanya dipakai untuk memeriksa hasil. Mengubah angka atau memulai di tengah lintasan bisa membuat robot gagal. Saat Stop di indeks akhir, status selesai mensyaratkan urutan marker yang benar dan posisi akhir dalam radius 3 px dari finis.
 

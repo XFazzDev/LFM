@@ -63,7 +63,7 @@ def exercise(page, directory):
         expect(page.locator(".telemetry").first).to_contain_text("i:003")
         for plan, mode, seconds in [
             ("P6", "LQR", "22.11" if lane == "Merah" else "23.67"),
-            ("P7", "PID", "21.07" if lane == "Merah" else "22.78"),
+            ("P7", "PID", "24.40" if lane == "Merah" else "24.28"),
         ]:
             select(1, plan)
             expect(page.locator(".odo")).to_contain_text(mode)
@@ -96,9 +96,20 @@ def exercise(page, directory):
     expect(lcd).to_contain_text("Kd")
     keys("bbb")
     expect(page.locator(".odo")).to_contain_text("PID")
-    run("4.83")
+    run("4.89")
     page.reload()
     expect(page.locator(".odo")).to_contain_text("PID")
+    table()
+    pid_panel = page.locator("fieldset").filter(has_text="PID Setting")
+    expect(pid_panel.get_by_label("Kp", exact=True)).to_have_value("8")
+    pid_panel.get_by_label("Ki", exact=True).fill("-17")
+    page.keyboard.press("Enter")
+    page.reload()
+    table()
+    expect(pid_panel.get_by_label("Ki", exact=True)).to_have_value("-17")
+    button("Reset slot 3").click()
+    expect(pid_panel.get_by_label("Ki", exact=True)).to_have_value("10")
+    page.get_by_role("tab", name="Layar robot").click()
     select(0, "Oval Latihan")
     expect(page.locator(".signal.on")).to_have_text(["S8", "S7"])
     select(0, "Technowars 5")

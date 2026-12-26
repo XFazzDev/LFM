@@ -110,7 +110,30 @@
   const limited = initial(local),
     regular = initial(local)
   local.hardware.mode = 'PID'
-  drive(limited, local, signals, 80, 3)
+  for (let i = 0; i < 3; i++) drive(limited, local, signals, 80, 3)
+  check(limited.pidLeft === 15 && limited.pidRight === 15, 'PID clamp')
+  const probe = initial(local)
+  local.hardware.profiles[2].pidMax = 255
+  local.hardware.throttle = 'Off'
+  for (const [bits, l, r] of [
+    [192, 80, 80],
+    [128, -170, 255],
+    [128, 66, 88],
+    [256, -170, 255],
+    [256, 38, 104],
+    [192, 255, -170],
+    [192, 80, 80],
+  ]) {
+    const values = Array.from({ length: 14 }, (_, j) => Boolean(bits & (1 << (13 - j))))
+    const last = probe.pidLeft
+    for (let i = 0; i < 2; i++) drive(probe, local, values, 80, 3)
+    check(probe.pidLeft === last, 'PID holds command for dT')
+    drive(probe, local, values, 80, 3)
+    check(probe.pidLeft === l && probe.pidRight === r, 'PID 3 motor trace ' + bits)
+  }
+  check(probe.integral === 0, 'center resets integral')
+  const { priorPidProgram } = await import('/src/techcupPlan.ts')
+  check(priorPidProgram('red').stop === 22, 'legacy red PID preset')
   local.hardware.mode = 'LQR'
   drive(regular, local, signals, 80, 3)
   check(limited.wheelL < regular.wheelL, 'PID independent wheel limit')
