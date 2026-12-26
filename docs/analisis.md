@@ -25,9 +25,9 @@ Pengujian dilakukan dari Start melalui keypad dan pengaturan pada simulator publ
 
 | Arena dan kondisi | Waktu tampilan publik | Waktu mesin LFM | Hasil |
 | --- | ---: | ---: | --- |
-| Zona Warna Terbalik, LQR, Stop 002 Speed A | 4,86 s | 4,848 s | Keduanya selesai |
-| Zona Warna Terbalik, PID, Stop 002 Speed A | 4,88 s | 4,892 s | Keduanya selesai |
-| Technowars 5, LQR, Stop 002 Speed A | 2,20 s dan 2,32 s | 2,334 s | Keduanya keluar lintasan. Pada uji publik kedua dan di LFM, indeks terakhir 001 dan fase terakhir Cari garis pada 002. |
+| Zona Warna Terbalik, LQR, Stop 002 Speed A | 4,86 s | 4,933 s | Keduanya selesai |
+| Zona Warna Terbalik, PID, Stop 002 Speed A | 4,88 s | 4,951 s | Keduanya selesai |
+| Technowars 5, LQR, Stop 002 Speed A | 2,20 s dan 2,32 s | 3,695 s | Keduanya keluar lintasan. Pada uji publik kedua dan di LFM, indeks terakhir 001 dan fase terakhir Cari garis pada 002. |
 
 Setiap angka publik adalah satu pembacaan dari layar. Waktu merupakan waktu simulasi. Zona dan Technowars dipakai saat menyetel model sehingga kecocokan waktu pada arena ini tidak mengukur akurasi secara umum. Skala efektif Technowars 8,6 mm/px disetel dari posisi dan waktu uji P4. Pada sekitar 0,83 detik robot di situs sudah melewati puncak tikungan pertama. Robot LFM masih berbelok. Technowars digambar ulang dari screenshot dan masih memiliki perbedaan geometri dan respons di tikungan. Tidak ada pembanding TechCup di daftar arena publik yang dicoba.
 
@@ -47,28 +47,39 @@ Untuk mengedit, buka Tabel plan pada plan indeks, pilih Run Control PID lalu PID
 
 Algoritme LFM diimplementasikan secara mandiri. Uji perintah roda memakai tujuh sampel dari [simulator pembanding](https://github.com/Arief2202/Ichibot-Simulator/tree/efc2d297bf308c6d1ea0e9a537b1461080fac23f), V 80 dan PID 3. Pada model ini pengendali memperbarui perintah ketika waktu yang berlalu melebihi dT, sehingga dT 2 menghasilkan interval efektif 3 ms. Integral kembali nol saat sensor tengah aktif. Model roda PID memakai faktor kecepatan 15,8 dan respons 0,012 per langkah 1 ms, disetel pada Zona Warna. Parameter model gerak dan rumus kontrol belum diverifikasi terhadap robot fisik. Data biner tidak disertakan.
 
+## Penelusuran statis Chios 8.5.2
+
+Alamat berikut adalah alamat kode Xtensa di aplikasi unggahan. Interpretasi ini bisa diuji ulang dengan masukan sensor dan catatan encoder dari robot. Waktu uji otomatis di bawah adalah acuan regresi LFM, bukan target akurasi robot.
+
+- Pada `0x400e9fde` dan `0x400ea206–0x400ea322` pengendali menunggu lebih dari dT dan menghitung P serta D dengan interval dalam detik. Akumulasi I memakai interval yang sama dan direset oleh salah satu sensor tengah (mask 192). Koreksi yang memperlambat roda dikalikan 1,7 sebelum pembatasan. Pada `0x400ea351–0x400ea57a` pelacakan cabang kiri atau kanan membatasi sensor yang terlihat setelah mendeteksi sisi luar.
+- Dispatcher pola di `0x400ea704` membedakan kelompok sensor untuk XR 10–12 dan 17–19. Pola 13 dan 14 memeriksa 0x3000. EQ preset 0 membandingkan 0x3333 di `0x400eaa78`. Pemicu menunggu tiga pembacaan. Kombinasi mask dan logika yang identik dengan preset juga memakai aturan preset.
+- Pada `0x400eab5c–0x400eacc2` Brake memakai −V. Pencarian setelah Delay positif memakai 80% perintah kedua roda dengan pembulatan ke nol. Mask pencarian bergantung pada arah putar. LFM melewati pencarian jika salah satu roda diam atau kedua timer nol dan indeks berikutnya Motion.
+- Jalur `0x400ead39 → 0x400d3eb4 → 0x400d3cc0` mengonversi pulsa menjadi jarak. **encL dan encR kini dalam mm**. Untuk plan buatan sendiri yang memakai pulsa LFM lama, konversi nilai dengan rumus pulsa × π × diameter roda (mm) / PPR. Hanya preset yang belum diedit yang diganti otomatis.
+- Speed A di `0x400eaf4d–0x400eb1a8` dimulai dari 75% target dengan batas bawah 60 dan batas atas target jika throttle aktif. LFM menambah 1, 2, atau 3 setiap dua langkah. Timer A berbasis waktu memakai 2 ms per hitungan.
+- Rutinitas PI roda di sekitar `0x400e9c40` mengolah selisih encoder. Respons motor dan beban fisik masih dimodelkan secara empiris. Setelah koreksi satuan dan fase, selisih waktu keluar lintasan Technowars terhadap uji publik 2,32 s membesar dari 0,014 s menjadi 1,375 s. Geometri, pembacaan encoder dan respons tiap roda perlu dibandingkan dengan rekaman robot untuk mengisolasi penyebabnya.
+
 ## Latihan TechCup
 
 Pilih ST Start dan setelan hardware bawaan. Memilih **TechCup Finish LQR** atau **TechCup Finish PID** mengaktifkan pengendali terkait. Jika nomor 6 atau 7 sudah digunakan, cari plan berdasarkan nama. Setelan yang diedit tetap disimpan per lintasan.
 
 | Jalur | Plan | Indeks yang dijalankan | Waktu simulasi LFM | Pemeriksaan |
 | --- | --- | --- | ---: | --- |
-| Merah | P6 LQR | 000–024 | 22,110 s | CP1–6 berurutan, finis |
-| Merah | P7 PID | 000–020 | 24,398 s | CP1–6 berurutan, finis |
-| Biru | P6 LQR | 000–022 | 23,670 s | CP1–6 berurutan, finis |
-| Biru | P7 PID | 000–021 | 24,275 s | CP1–6 berurutan, finis |
+| Merah | P6 LQR | 000–023 | 22,197 s | CP1–6 berurutan, finis |
+| Merah | P7 PID | 000–021 | 20,877 s | CP1–6 berurutan, finis |
+| Biru | P6 LQR | 000–022 | 23,429 s | CP1–6 berurutan, finis |
+| Biru | P7 PID | 000–020 | 21,185 s | CP1–6 berurutan, finis |
 
 Instruksi P6 dan P7 dioptimalkan secara terpisah untuk setiap jalur dari PDF. Setiap baris memakai Motion, perintah roda, Delay, Speed A, Timer A, slot kontrol, warna dan sisi garis. Kontrol memakai umpan balik sensor. Posisi dihitung oleh dua roda. Marker hanya dipakai untuk memeriksa hasil. Mengubah angka atau memulai di tengah lintasan bisa membuat robot gagal. Saat Stop di indeks akhir, status selesai mensyaratkan urutan marker yang benar dan posisi akhir dalam radius 3 px dari finis.
 
 Untuk menjaga hasil antarperangkat, ambang bawaan TechCup menggunakan hasil sampling tetap 800 × 640 dari gambar PDF. File `src/techcup.rle` memuat data biner dalam base64. Setiap 16 bit big-endian menyimpan bit warna hitam dan 15 bit panjang run, diurutkan mendatar dari kiri atas. Lintasan unggahan dan kalibrasi lain tetap diproses di browser.
 
-- Pilih jalur merah atau biru dan ST Start. Profil baru membuka **P6 TechCup Finish LQR**. Profil lama mempertahankan plan pilihan pengguna. P5 menjalankan 31 cm, belok kanan 125° dan 26 cm mengikuti garis, menunggu sensor tengah dan menempuh 23 cm, lalu maju 244 pulsa roda kiri. Plan berhenti pada fase Action di i:003. Uji LQR bawaan mencapai CP 01 pada 3,023 s dan 3,025 s. Ini latihan satu sektor.
+- Pilih jalur merah atau biru dan ST Start. Profil baru membuka **P6 TechCup Finish LQR**. Profil lama mempertahankan plan pilihan pengguna. P5 menjalankan 31 cm, belok kanan 125° dan 26 cm mengikuti garis, menunggu sensor tengah dan menempuh 23 cm, lalu maju 152 mm menurut encoder kiri. Plan berhenti pada fase Action di i:003. Uji LQR bawaan mencapai CP 01 pada 2,911 s dan 2,910 s. Ini latihan satu sektor.
 - P4 menguji perintah 10 cm. Odometri terbaca 100,11 mm pada kedua jalur. P3 menguji 250 hitungan Timer A selama 500 ms. P2 murni mengikuti sensor dan bisa kehilangan garis di percabangan awal. P1 melalui enam titik pada rute panduan dari PDF. P1 tidak memakai pengendali motor. Pusat rotasi kedua jalur di raster 800 × 640 diukur pada (398,5, 315).
 - Editor lintasan mengatur skala fisik dalam mm per piksel kanvas. TechCup memakai 7,5 mm/px. Pengaturan perangkat dan program tersimpan per lintasan di IndexedDB. Berkas Excel LFM membawa satu plan. Untuk memindahkan konfigurasi lintasan kustom gunakan .ichibot.json.
 
 ## Navigasi dan aturan
 
-- Di tabel, klik angka untuk mengedit, tekan Enter untuk menyimpan atau Esc untuk membatalkan. Klik label satuan untuk memilih satuan berikutnya. Nomor indeks membuka editor lengkap. Pola 0 menggunakan EQ dengan mask 1560. Indeks kosong mengikuti nilai P4 mulai i003, termasuk Delay 100 ms, roda 50/50 dan kecepatan A/B 90/10.
+- Di tabel, klik angka untuk mengedit, tekan Enter untuk menyimpan atau Esc untuk membatalkan. Klik label satuan untuk memilih satuan berikutnya. Nomor indeks membuka editor lengkap. Pola 0 menampilkan EQ dengan mask 1560, tetapi menggunakan pembanding khusus saat berjalan. Indeks kosong mengikuti nilai P4 mulai i003, termasuk Delay 100 ms, roda 50/50 dan kecepatan A/B 90/10.
 - PID dan LQR memiliki dT dan batas motor terpisah untuk setiap slot. Kp dan Kd menerima 0–255, Ki menerima −99 hingga 99, dT menerima 1–1000 ms. Setelan lama disalin ke dua mode saat migrasi.
 
 - Pilih to MAIN MENU dengan DWNL tiga kali lalu OKL. Di HARDWARE buka Run Control, ubah LQR/PID dengan UPR, lalu buka Setting untuk mengatur slot 1–5. Motor DC menguji dua arah di tempat. Encoder menampilkan pulsa, jarak dan sudut. Tombol OKL mereset pembacaan. ADVANCE memuat Checkpoint, Mirror Plan, Plan Display, reset, kecepatan, Lost Line dan nama robot.

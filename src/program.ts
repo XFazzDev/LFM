@@ -101,6 +101,25 @@ export function newProgram(speed = 80): Program {
 }
 export function matchesMask(row: Instruction, signals: boolean[]) {
   const bits = signals.reduce((bits, hit) => (bits << 1) | Number(hit), 0)
+  // Preset groups can cross the center. Custom masks keep their selected logic.
+  switch (patternIndex(row)) {
+    case 0:
+      return bits === 0x3333
+    case 13:
+      return !!(bits & 0x3000)
+    case 10:
+      return !!(bits & 3) && !!(bits & 480)
+    case 11:
+      return !!(bits & 6) && !!(bits & 960)
+    case 12:
+      return !!(bits & 12) && !!(bits & 960)
+    case 17:
+      return !!(bits & 12288) && !!(bits & 480)
+    case 18:
+      return !!(bits & 6144) && !!(bits & 240)
+    case 19:
+      return !!(bits & 3072) && !!(bits & 240)
+  }
   if (row.logic === 'EQUAL') return bits === row.mask
   const shared = bits & row.mask
   return row.logic === 'OR' ? !!shared : !!(shared & 0x3f80) && !!(shared & 127)
@@ -205,7 +224,7 @@ export function techCupSector(): Program {
   })
   Object.assign(p.rows[2], { trigger: 'If Line Sensor', mask: 240, speedA: 35, timerA: 23, unitA: 'cm' })
   p.stopPhase = 'Action'
-  Object.assign(p.rows[3], { left: 150, right: 150, delay: 244, delayUnit: 'encL', timerA: 0 })
+  Object.assign(p.rows[3], { left: 150, right: 150, delay: 152, delayUnit: 'encL', timerA: 0 })
 
   return p
 }

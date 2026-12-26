@@ -22,8 +22,21 @@ export function pidTick(s: Motion, p: Profile, hits: number[], follow: string, s
   if (++s.period <= p.pidDt) return
   const seconds = s.period / 1000
   s.period = 0
-  const e = lineError(hits, follow, s.error)
-  const centered = hits.some((x) => Math.abs(x) === 0.5)
+  // Follow a branch by excluding the opposite bank after an outer hit.
+  const side = follow === 'LEFT' ? -1 : follow === 'RIGHT' ? 1 : 0
+  if (!side) s.maskShift = 0
+  const visible = side && s.maskShift ? hits.filter((x) => 6.5 + side * x >= s.maskShift) : hits
+  let e = lineError(visible, follow, s.error)
+  if (side) {
+    if (visible.length) {
+      const outward = side * (side < 0 ? visible[0] : visible[visible.length - 1])
+      s.maskShift = outward >= 2.5 ? outward + 4.5 : 0
+    } else if (Math.abs(e) < 8) {
+      e = side * 13
+      s.maskShift = 0
+    }
+  }
+  const centered = visible.some((x) => Math.abs(x) === 0.5)
   s.integral = centered ? 0 : s.integral + e * seconds
   const u = p.kp * e + p.ki * s.integral + (p.kd * (e - s.error)) / seconds
   s.correction = u

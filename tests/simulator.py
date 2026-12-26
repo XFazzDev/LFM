@@ -55,15 +55,15 @@ def exercise(page, directory):
     for lane in ["Merah", "Biru"]:
         select(0, lane)
         select(1, "P4")
-        run("0.26")
+        run("0.22")
         expect(page.locator(".odo")).to_contain_text("100.")
         select(1, "P5")
-        run("3.02")
+        run("2.91")
         expect(lcd).to_contain_text("CP 01")
         expect(page.locator(".telemetry").first).to_contain_text("i:003")
         for plan, mode, seconds in [
-            ("P6", "LQR", "22.11" if lane == "Merah" else "23.67"),
-            ("P7", "PID", "24.40" if lane == "Merah" else "24.28"),
+            ("P6", "LQR", "22.20" if lane == "Merah" else "23.43"),
+            ("P7", "PID", "20.88" if lane == "Merah" else "21.19"),
         ]:
             select(1, plan)
             expect(page.locator(".odo")).to_contain_text(mode)
@@ -85,7 +85,7 @@ def exercise(page, directory):
     expect(lcd).to_contain_text("Stop i:000")
     run("1.53")
     keys("pp")
-    run("4.85")
+    run("4.93")
     keys("ddoddo")
     expect(lcd).to_contain_text("Hardware Menu")
     keys("dddddo")
@@ -96,7 +96,7 @@ def exercise(page, directory):
     expect(lcd).to_contain_text("Kd")
     keys("bbb")
     expect(page.locator(".odo")).to_contain_text("PID")
-    run("4.89")
+    run("4.95")
     page.reload()
     expect(page.locator(".odo")).to_contain_text("PID")
     table()

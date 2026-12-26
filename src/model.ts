@@ -1,4 +1,4 @@
-import { priorPidProgram, raceProgram } from './techcupPlan'
+import { previousProgram, priorPidProgram, raceProgram } from './techcupPlan'
 import { hardwareSchema, separatePID } from './hardware'
 import { blankIndex, colorPlan, techCupSector, newProgram, programSchema, instruction } from './program'
 import { z } from 'zod'
@@ -62,6 +62,7 @@ const step = z.object({
 })
 export const planSchema = z.object({
   pidRevision: z.number().optional(),
+  raceRevision: z.number().optional(),
   raceMode: z.enum(['PID', 'LQR']).optional(),
   program: programSchema.optional(),
   number: z.number().int().positive(),
@@ -321,10 +322,19 @@ function upgrade(t: Track): Track {
     t = {
       ...t,
       plans: t.plans.map((plan) => {
-        if (plan.raceMode !== 'PID' || plan.pidRevision) return plan
-        if (JSON.stringify(plan.program) !== JSON.stringify(priorPidProgram(lane)))
-          return { ...plan, raceMode: undefined }
-        return { ...plan, program: raceProgram(lane, 'PID'), pidRevision: 1 }
+        const mode = plan.raceMode
+        if (!mode || plan.raceRevision) {
+          if (plan.number === 5 && plan.name === 'Start ke CP 01' && plan.program) {
+            const sector = techCupSector()
+            sector.rows[3].delay = 244
+            if (JSON.stringify(sector) === JSON.stringify(plan.program))
+              return { ...plan, program: techCupSector() }
+          }
+          return plan
+        }
+        const old = mode === 'PID' && !plan.pidRevision ? priorPidProgram(lane) : previousProgram(lane, mode)
+        if (JSON.stringify(plan.program) !== JSON.stringify(old)) return { ...plan, raceMode: undefined }
+        return { ...plan, program: raceProgram(lane, mode), raceRevision: 2 }
       }),
     }
     for (const raceMode of ['LQR', 'PID'] as const) {
@@ -334,7 +344,7 @@ function upgrade(t: Track): Track {
       const preset = {
         number,
         raceMode,
-        pidRevision: raceMode === 'PID' ? 1 : undefined,
+        raceRevision: 2,
         name: 'TechCup Finish ' + raceMode,
         steps: [],
         program: raceProgram(lane, raceMode),

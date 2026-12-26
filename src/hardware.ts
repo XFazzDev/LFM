@@ -93,6 +93,7 @@ export function freshMotion() {
     integral: 0,
     correction: 0,
     period: 0,
+    maskShift: 0,
     pidLeft: 0,
     pidRight: 0,
     following: false,

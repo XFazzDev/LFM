@@ -63,8 +63,10 @@ export function drive(s: Simulation, t: Track, signals: boolean[], speed: number
     finish(s, 'LOST LINE')
     return
   }
-  const ramp = { Off: 0, Slow: 170, Medium: 110, Fast: 40 }[h.throttle]
-  const v = s.phase === 'Speed A' && ramp ? speed * Math.min(1, 0.3 + (0.7 * s.phaseMs) / ramp) : speed
+  const step = { Off: 0, Slow: 1, Medium: 2, Fast: 3 }[h.throttle]
+  const start = Math.max(60, Math.floor(speed * 0.75))
+  const v =
+    s.phase === 'Speed A' && step ? Math.min(speed, start + step * Math.floor((s.phaseMs + 1) / 2)) : speed
   if (h.mode === 'PID') {
     pidTick(s, p, hits, s.follow, v)
     wheels(s, t, s.pidLeft, s.pidRight)
@@ -97,7 +99,7 @@ function begin(s: Simulation, phase: Phase) {
   s.phaseR = s.encR
   if (phase === 'Brake') {
     s.lostMs = s.matchMs = s.integral = s.correction = 0
-    s.pidLeft = s.pidRight = s.error = s.period = 0
+    s.maskShift = s.pidLeft = s.pidRight = s.error = s.period = 0
     s.following = false
   }
 }
@@ -111,9 +113,9 @@ function progress(s: Simulation, t: Track, unit: string) {
     case 'cm':
       return (Math.abs(l + r) * mm) / 20
     case 'encL':
-      return Math.abs(l)
+      return Math.abs(l) * mm
     case 'encR':
-      return Math.abs(r)
+      return Math.abs(r) * mm
     default:
       return s.phaseMs / (s.phase.startsWith('Speed') ? 2 : 1)
   }
@@ -129,6 +131,11 @@ function auxiliary(s: Simulation, t: Track, surface: Surface, left: boolean) {
   const y = Math.round(s.pose.y + forward * sn + offset * c)
   if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return 0
   return Math.round(((255 - surface.gray[y * WIDTH + x]) * 4095) / 255)
+}
+export function seesLine(row: Instruction, signals: boolean[], inverted: boolean) {
+  // S14 is the most significant bit. Ignore the trailing side while turning.
+  const mask = row.left < row.right ? 0x1ff0 : row.left > row.right ? 0x3fe : 0x3fff
+  return signals.some((hit, i) => hit !== inverted && (mask & (1 << (13 - i))) !== 0)
 }
 function triggered(s: Simulation, row: Instruction, signals: boolean[], t: Track, surface: Surface) {
   if (row.trigger === 'Motion') return true
@@ -192,7 +199,9 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
       begin(s, 'Action')
       continue
     } else if (phase === 'Action' && progress(s, t, row.delayUnit) >= row.delay) {
-      const search = (row.left !== 0 || row.right !== 0) && row.action !== 'PAUSE'
+      const continuous = !row.timerA && !row.timerB && program.rows[s.index + 1]?.trigger === 'Motion'
+      const search =
+        row.delay > 0 && !continuous && row.left !== 0 && row.right !== 0 && row.action !== 'PAUSE'
       if (!search || (stop && program.stopPhase === 'Action')) s.lastIndex = s.index
       s.gripper = row.gripper
       if (row.fan) {
@@ -202,14 +211,14 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
       if (stop && program.stopPhase === 'Action') return finish(s)
       begin(s, search ? 'Cari garis' : 'Speed A')
       continue
-    } else if (phase === 'Cari garis' && signals.slice(4, 10).some((hit) => hit !== s.inverted)) {
+    } else if (phase === 'Cari garis' && seesLine(row, signals, s.inverted)) {
       s.lastIndex = s.index
       begin(s, 'Speed A')
       continue
     } else if (phase === 'Speed A' && progress(s, t, row.unitA) >= row.timerA) {
       if (stop && program.stopPhase === 'Speed A') return finish(s)
       if (t.hardware.mode === 'PID' && row.timerB) {
-        s.integral = s.correction = s.error = s.period = s.lostMs = 0
+        s.maskShift = s.integral = s.correction = s.error = s.period = s.lostMs = 0
       }
       begin(s, 'Speed B')
       continue
@@ -232,12 +241,13 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
       }
     }
     if (spent) return
-    if (phase === 'Brake') wheels(s, t, -100, -100, true)
-    else if (phase === 'Action' || phase === 'Cari garis') {
-      const factor =
-        phase === 'Cari garis' ? Math.min(1, 42 / Math.max(1, Math.abs(row.left), Math.abs(row.right))) : 1
+    if (phase === 'Brake') {
+      const reverse = -(program.defaultSpeed ?? 80)
+      wheels(s, t, reverse, reverse, true)
+    } else if (phase === 'Action' || phase === 'Cari garis') {
+      const factor = phase === 'Cari garis' ? 0.8 : 1
       if (row.action === 'PAUSE') wheels(s, t, 0, 0, true)
-      else wheels(s, t, row.left * factor, row.right * factor, true)
+      else wheels(s, t, Math.trunc(row.left * factor), Math.trunc(row.right * factor), true)
       if (s.phaseMs >= 10000 && phase === 'Cari garis') return finish(s, 'Garis tidak ditemukan')
       if (s.phaseMs >= 30000 && phase === 'Action' && row.delayUnit !== 'ms')
         return finish(s, 'Encoder timeout')

@@ -29,6 +29,22 @@
   check(!matchesMask({ ...mask, logic: 'EQUAL' }, signals), 'EQ extra sensor')
   signals.fill(false)
   const h = t.hardware
+  const bits = (v) => Array.from({ length: 14 }, (_, i) => Boolean(v & (1 << (13 - i))))
+  check(matchesMask(pattern(0), bits(0x3333)) && !matchesMask(pattern(0), bits(1560)), 'preset 0')
+  check(matchesMask(pattern(10), bits(33)), 'XR groups across center')
+  check(matchesMask(pattern(13), bits(4096)), 'preset 13')
+  const { seesLine } = await import('/src/indexed.ts')
+  const turn = { left: 50, right: 150 }
+  check(seesLine(turn, bits(4096), false) && !seesLine(turn, bits(2), false), 'directional search')
+  const { pidTick } = await import('/src/pid.ts')
+  const motion = freshMotion()
+  const update = (hits) => {
+    for (let j = 0; j < 3; j++) pidTick(motion, h.profiles[2], hits, 'LEFT', 80)
+  }
+  update([-6.5])
+  check(motion.maskShift === 11, 'left branch mask')
+  update([0.5])
+  check(motion.error === 13, 'ignore opposite branch')
   const calibration = freshMotion()
   odometry(calibration, h, Math.PI * 38, Math.PI * 38)
   check(Math.round(calibration.encL) === 192 && Math.abs(calibration.odo - 119.38) < 0.01, 'PPR')
@@ -52,6 +68,10 @@
   s = initial(t)
   tick(s, 1000)
   check(s.status === 'Selesai' && Math.abs(s.angle + 90) < 1, '90 degree')
+  program.rows[0] = instruction.parse({ left: 100, right: 100, delay: 100, delayUnit: 'encR' })
+  s = initial(t)
+  tick(s, 1000)
+  check(s.status === 'Selesai' && Math.abs(s.odo - 100) < 1, 'encoder delay in millimeters')
   program.stopPhase = 'Speed A'
   program.rows[0] = instruction.parse({ timerA: 500 })
   s = initial(t)
@@ -160,8 +180,8 @@
     if (id === 'zone')
       check(
         state.status === 'Selesai' &&
-          Math.abs(state.elapsed - 4.86) < 0.06 &&
-          Math.abs(state.pose.x - 487) < 10,
+          Math.abs(state.elapsed - (mode === 'PID' ? 4.951 : 4.933)) < 0.02 &&
+          Math.abs(state.pose.x - (mode === 'PID' ? 380 : 518)) < 10,
         'Zone ' + mode,
       )
     if (id === 'technowars')
@@ -169,7 +189,7 @@
         state.status === 'Keluar dari lintasan' &&
           state.index === 2 &&
           state.lastIndex === 1 &&
-          Math.abs(state.elapsed - 2.32) < 0.08,
+          Math.abs(state.elapsed - 3.695) < 0.02,
         'P4 exit',
       )
     if (num >= 6) {

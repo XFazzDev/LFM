@@ -192,7 +192,9 @@ function RowEditor({
         {choice('modeB', 'Mode B')}
         {numeric('slot', 'Slot kontrol (1–5)')}
         {numeric('cal', 'CAL (0–4)')}
-        <small className="muted">Timer A/B · 1 angka = 2 ms. Delay · 1 angka = 1 ms.</small>
+        <small className="muted">
+          Timer A/B · 1 angka = 2 ms. Delay · 1 angka = 1 ms. encL dan encR · jarak roda dalam mm.
+        </small>
         {choice('gripper', 'Gripper')}
         {choice('line', 'Line')}
         {choice('follow', 'Follow')}
