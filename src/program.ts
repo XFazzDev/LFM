@@ -66,6 +66,8 @@ export const instruction = z.object({
 })
 export const programSchema = z.object({
   stop: integer(150),
+  selectedCp: integer(99).optional(),
+  inverse: z.boolean().optional(),
   finishIndex: integer(150).optional(),
   stopPhase: z.enum(stops).default('Speed A'),
   cpActions: z.record(z.string(), instruction).default({}),

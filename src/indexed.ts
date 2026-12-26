@@ -1,6 +1,6 @@
 import { pidTick } from './pid'
 import { paperMargin } from './technowars'
-import { matchesMask, type Instruction } from './program'
+import { mirror, matchesMask, type Instruction } from './program'
 import { gains, odometry } from './hardware'
 import type { Simulation, Surface } from './engine'
 import { WIDTH, HEIGHT, clamp, type Track } from './model'
@@ -167,8 +167,9 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
     const program = t.plans[s.activePlan]?.program
     if (!program) return finish(s, 'Plan tidak tersedia')
     if (!s.pendingCP && s.index > program.stop) return finish(s)
-    const row = s.pendingCP ? program.cpActions[s.pendingCP] : program.rows[s.index]
-    if (!row) return finish(s, 'Indeks tidak tersedia')
+    const source = s.pendingCP ? program.cpActions[s.pendingCP] : program.rows[s.index]
+    if (!source) return finish(s, 'Indeks tidak tersedia')
+    const row = program.inverse ? mirror(source) : source
     const stop = s.index === program.stop && !s.pendingCP
     const phase = s.phase
     // Sample the pose after the last motor tick before reacquiring the line.

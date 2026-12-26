@@ -1830,3 +1830,170 @@ main.wrap {
 .plan-table .index-grid th {
   padding: 9px;
 }
+
+/* The plan and its settings scroll independently from the index grid. */
+.plan-table:has(.index-grid) {
+  background: white;
+  color: #101015;
+  --mute: #757580;
+}
+.plan-table:has(.index-grid) .plan-head {
+  padding: 10px 14px 3px;
+  font-size: 15px;
+}
+.plan-settings {
+  display: flex;
+  overflow-x: auto;
+  white-space: nowrap;
+  border: 1px solid #e4e4e8;
+  border-radius: 10px 10px 0 0;
+  background: #fcfcfd;
+  scrollbar-color: #dcdce0 #fafafa;
+  padding-bottom: 7px;
+}
+.plan-settings strong,
+.plan-settings label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-right: 1px solid #e4e4e8;
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0.03em;
+  color: #71717c;
+}
+.plan-settings strong {
+  color: #de2023;
+  background: #fafafa;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.plan-settings label:focus-within,
+.plan-settings label:hover {
+  background: #f8e7e7;
+}
+.plan-table .plan-settings :is(input, select) {
+  appearance: none;
+  width: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  color: #111;
+  font-weight: 600;
+  cursor: pointer;
+}
+.plan-table .plan-settings input[type='number'] {
+  width: 3ch;
+  appearance: textfield;
+  text-align: center;
+}
+.plan-settings input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.index-heading {
+  background: #fafafa;
+  padding: 16px 20px;
+  font-size: 16px;
+}
+.index-heading span {
+  color: #757580;
+  font-size: 14px;
+  margin-left: 5px;
+}
+.plan-table .index-grid {
+  text-align: center;
+  font-size: clamp(12px, 0.9vw, 15px);
+  line-height: 1.3;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.plan-table .index-grid td,
+.plan-table .index-grid th {
+  padding: 4px 7px;
+  border: 0;
+  border-bottom: 1px solid #efeff1;
+}
+.plan-table .index-grid th {
+  padding-block: 11px;
+  background: #52525d;
+  font-weight: 750;
+}
+.plan-table .index-grid th:nth-child(n + 3):nth-child(-n + 7) {
+  background: #505567;
+}
+.plan-table .index-grid th:nth-child(10),
+.plan-table .index-grid th:nth-child(11) {
+  background: #4e585b;
+}
+.index-grid td:first-child {
+  min-width: 4em;
+  z-index: 1;
+  color: #e02020;
+  font-weight: 550;
+}
+.index-grid td:nth-child(2) {
+  text-align: left;
+  white-space: normal;
+  min-width: 9.65em;
+  width: 9.65em;
+}
+.index-grid td:nth-child(2) :is(span, code) {
+  color: #71717d;
+  font-family: inherit;
+}
+.index-grid td:nth-child(2) code {
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+.index-grid td:nth-child(3) {
+  min-width: 5.4em;
+  white-space: normal;
+}
+.index-grid td:nth-child(n + 3):nth-child(-n + 7) {
+  background: #f4f7fd;
+}
+.index-grid td:nth-child(10),
+.index-grid td:nth-child(11) {
+  background: #f0fbf5;
+}
+.index-grid td:nth-child(11) .idx-unit {
+  background: #dbf6e7;
+}
+.index-grid td:nth-child(5) .idx-unit {
+  background: #e3edfc;
+}
+.index-grid .idx-unit {
+  color: #676d77;
+  padding: 0 5px;
+}
+.index-grid td button {
+  min-height: 1.45em;
+}
+.index-grid td:first-child button {
+  width: 100%;
+}
+.index-grid tr:hover td {
+  background: #e4f2ff;
+}
+.plan-actions {
+  padding: 10px;
+  background: #040919;
+  color: #f1f5f9;
+  --control: transparent;
+  --hover: #182335;
+  --line: #283344;
+}
+.plan-actions button {
+  font-size: 13px;
+}
+.plan-actions button:nth-child(1),
+.plan-actions button:nth-child(2) {
+  order: 1;
+}
+@media (min-width: 1024px) {
+  .workspace.plan .plan-scroll {
+    max-height: clamp(280px, calc(100dvh - 530px), 620px);
+  }
+}

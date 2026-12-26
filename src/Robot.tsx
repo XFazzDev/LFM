@@ -1,3 +1,4 @@
+import { referencePlan } from './backup'
 import { useState } from 'react'
 import { screen } from './lcd'
 import { readPlan, download } from './workbook'
@@ -7,6 +8,8 @@ import { IndexTable } from './IndexTable'
 import { newProgram, patternIndex } from './program'
 import { useEffect, useRef } from 'react'
 import {
+  Download,
+  Upload,
   BatteryFull,
   Bot,
   ChevronDown,
@@ -31,7 +34,7 @@ import {
   type Track,
 } from './model'
 import { bindings, keys, useRobot } from './runtime'
-import { Button } from './ui'
+import { Button, Modal } from './ui'
 
 export function Sensors() {
   const sensors = useRobot((state) => state.sensors)
@@ -418,79 +421,47 @@ export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
       return toast.error('Lintasan berubah. Silakan ulangi impor.')
     save({ ...track, selectedPlan: track.plans.length, plans: [...track.plans, value] })
   }
+  const [choices, choose] = useState<Plan[]>([])
+  function restore() {
+    const n = plan.number
+    if (
+      (n === 1 || n === 4) &&
+      window.confirm('Kembalikan P' + n + ' ke data backup ICHIBOT? Perubahan pada plan ini akan diganti.')
+    ) {
+      change({
+        ...referencePlan(
+          n,
+          track.checkpoints.map((c) => c.id),
+        ),
+        guide: undefined,
+      })
+    }
+  }
   function add() {
     append(newPlan(track, number, 'Plan ' + number))
   }
   return (
     <section className="plan-table">
       <div className="plan-head flex items-center gap-2 p-3">
-        <strong className="text-sky-400">P{plan.number}</strong>
-        <input
-          className="grow min-w-24 w-24"
-          aria-label="Nama plan"
-          maxLength={80}
-          defaultValue={plan.name}
-          key={plan.number}
-          onBlur={(e) => {
-            e.target.value = e.target.value.trim() || plan.name
-            change({ name: e.target.value })
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-          }}
-        />
-        <Button size="sm" variant="outline" onClick={add} disabled={track.plans.length >= 99}>
-          <Plus size={14} />
-          Plan baru
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center gap-1 px-3 pb-3">
-        <Button
-          size="sm"
-          variant="blue"
-          disabled={track.plans.length >= 99}
-          onClick={() => append({ number, name: 'Indeks ' + number, steps: [], program: newProgram() })}
-        >
-          + Plan indeks
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={async () => {
-            try {
-              await download(plan)
-            } catch {
-              toast.error('Ekspor gagal.')
-            }
-          }}
-        >
-          Export Excel
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={track.plans.length >= 99}
-          onClick={() => file.current?.click()}
-        >
-          Import Excel
-        </Button>
-        <input
-          type="file"
-          ref={file}
-          hidden
-          accept=".xlsx"
-          aria-label="Import Excel LFM"
-          onChange={async (e) => {
-            const selected = e.target.files?.[0]
-            if (!selected) return
-            e.target.value = ''
-            try {
-              append(await readPlan(selected, track, number))
-            } catch {
-              toast.error('Periksa format Excel LFM, nomor indeks dan checkpoint.')
-            }
-          }}
-        />
+        <strong>
+          P{plan.number} · {plan.name}
+        </strong>
+        {!plan.program && (
+          <input
+            className="grow min-w-24 w-24"
+            aria-label="Nama plan"
+            maxLength={80}
+            defaultValue={plan.name}
+            key={plan.number}
+            onBlur={(e) => {
+              e.target.value = e.target.value.trim() || plan.name
+              change({ name: e.target.value })
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+            }}
+          />
+        )}
       </div>
       {plan.program ? (
         <IndexTable
@@ -603,6 +574,86 @@ export const PlanTable = memo(function PlanTable({ track }: { track: Track }) {
             Tambah langkah
           </Button>
         </>
+      )}
+      <div className="plan-actions flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={add} disabled={track.plans.length >= 99}>
+          <Plus size={14} />
+          Plan marker
+        </Button>
+
+        <Button
+          size="sm"
+          variant="blue"
+          disabled={track.plans.length >= 99}
+          onClick={() => append({ number, name: 'Indeks ' + number, steps: [], program: newProgram() })}
+        >
+          + Plan indeks
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={async () => {
+            try {
+              await download(plan, track)
+            } catch {
+              toast.error('Ekspor gagal.')
+            }
+          }}
+        >
+          <Download size={15} /> Export Excel
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={track.plans.length >= 99}
+          onClick={() => file.current?.click()}
+        >
+          <Upload size={15} /> Import Excel
+        </Button>
+        {(plan.number === 1 || plan.number === 4) && (
+          <Button variant="outline" size="sm" onClick={restore}>
+            Data bawaan
+          </Button>
+        )}
+        <input
+          type="file"
+          ref={file}
+          hidden
+          accept=".xlsx"
+          aria-label="Import Excel LFM"
+          onChange={async (e) => {
+            const selected = e.target.files?.[0]
+            if (!selected) return
+            e.target.value = ''
+            try {
+              const list = await readPlan(selected, track, number)
+              if (list.length === 1) append({ ...list[0], number })
+              else choose(list)
+            } catch {
+              toast.error('Periksa format Excel ICHIBOT atau LFM, nomor indeks dan checkpoint.')
+            }
+          }}
+        />
+      </div>
+
+      {choices.length > 0 && (
+        <Modal title="Pilih plan dari backup" close={() => choose([])}>
+          <p className="mb-3">Salin ke P{number} tanpa menimpa plan lama.</p>
+          <div className="grid gap-2">
+            {choices.map((p) => (
+              <Button
+                key={p.number}
+                variant="outline"
+                onClick={() => {
+                  append({ ...p, number })
+                  choose([])
+                }}
+              >
+                P{p.number} · {p.name}
+              </Button>
+            ))}
+          </div>
+        </Modal>
       )}
     </section>
   )

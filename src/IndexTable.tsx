@@ -227,6 +227,7 @@ export function IndexTable({
   const [edit, setEdit] = useState<number | null>(null)
   const save = useLibrary((s) => s.save)
   const [cell, focusCell] = useState<string>()
+  const plan = track.plans[track.selectedPlan]
   const origin = useRobot((s) => s.origin)
   const index = useRobot((s) => s.sim.index)
   const [copy, copyRow] = useState<Instruction>()
@@ -300,16 +301,19 @@ export function IndexTable({
         {k === 'trigger' ? (
           row.trigger === 'If Line Sensor' ? (
             <>
-              {value} ({pat < 0 ? 'Kustom' : pat})<br />
+              <strong>{value}</strong> <span>({pat < 0 ? 'Kustom' : pat})</span>
+              <br />
               <code>
-                {maskText(row.mask)} {row.logic}
+                {maskText(row.mask)}
+                <br />
+                {row.logic}
               </code>
             </>
           ) : row.trigger === 'Motion' ? (
             <>
-              Motion
+              <strong>Motion</strong>
               <br />
-              <span className="muted">Direct</span>
+              <span className="muted">Direct not Use Sensor</span>
             </>
           ) : (
             value + ' ' + row.threshold
@@ -331,22 +335,42 @@ export function IndexTable({
     return (
       <button
         className="idx-unit"
+        title={value === 'ms' && k !== 'delayUnit' ? '1 hitungan = 2 ms' : value}
         aria-label={k + ' i' + i}
         onClick={(e) => {
           e.stopPropagation()
           patch(i, { ...row, [k]: values[(values.indexOf(value) + 1) % values.length] })
         }}
       >
-        {k === 'follow' ? 'FL.' + value : value === 'ms' && k !== 'delayUnit' ? '×2 ms' : value}
+        {k === 'follow' ? 'FL.' + value : value === 'ms' ? 'mS' : value}
       </button>
     )
   }
   return (
     <>
-      <div className="idx-settings flex items-center gap-3 p-3 flex-wrap">
-        <strong>Data Index (151/151)</strong>
+      <div className="plan-settings">
+        <strong>PENGATURAN PLAN</strong>
         <label>
-          Stop at{' '}
+          NAME:
+          <input
+            aria-label="Nama plan"
+            key={plan.name}
+            maxLength={80}
+            defaultValue={plan.name}
+            style={{ width: Math.max(12, plan.name.length + 1) + 'ch' }}
+            onBlur={(e) => {
+              const name = e.target.value.trim() || plan.name
+              e.target.value = name
+              if (name !== plan.name)
+                save({ ...track, plans: track.plans.map((p) => (p === plan ? { ...p, name } : p)) })
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+            }}
+          />
+        </label>
+        <label>
+          STOP AT:
           <input
             type="number"
             min="0"
@@ -362,16 +386,39 @@ export function IndexTable({
               if (e.key === 'Enter') e.currentTarget.blur()
             }}
           />
-        </label>
-        <label>
-          Step
+          /
           <select
+            aria-label="Step"
             value={program.stopPhase}
             onChange={(e) => change({ ...program, stopPhase: e.target.value as Program['stopPhase'] })}
           >
             {stops.map((v) => (
               <option key={v}>{v}</option>
             ))}
+          </select>
+        </label>
+        <label>
+          SELECT CP:
+          <select
+            value={program.selectedCp ?? 0}
+            onChange={(e) => change({ ...program, selectedCp: Number(e.target.value) })}
+          >
+            <option value={0}>Start Position</option>
+            {Array.from({ length: Math.max(9, track.checkpoints.length) }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {track.checkpoints[i]?.name ?? 'CP ' + (i + 1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          INVERSE:
+          <select
+            value={Number(!!program.inverse)}
+            onChange={(e) => change({ ...program, inverse: e.target.value === '1' })}
+          >
+            <option value={0}>Normal</option>
+            <option value={1}>Inverse</option>
           </select>
         </label>
         <label>
@@ -420,9 +467,11 @@ export function IndexTable({
             <option>PID</option>
           </select>
         </label>
-        <span className="muted">Klik sel untuk mengedit atau nomor indeks untuk semua setelan.</span>
       </div>
       {track.hardware.mode === 'PID' && <PidSettings track={track} />}
+      <div className="index-heading">
+        <strong>Data Index ({program.rows.length}/151)</strong> <span>— klik cell untuk mengedit</span>
+      </div>
       <div className="overflow-auto plan-scroll">
         <table className="index-grid">
           <thead>
@@ -438,8 +487,7 @@ export function IndexTable({
             {program.rows.map((row, i) => (
               <tr key={i} data-active={i === index} onClick={() => setEdit(i)}>
                 <td>
-                  <button aria-label={'Edit indeks ' + i}>{String(i).padStart(3, '0')}</button>
-                  {program.stop === i && <small> STOP</small>}
+                  <button aria-label={'Edit indeks ' + i}>{i}</button>
                 </td>
                 {keys.map((k) => (
                   <td key={k}>

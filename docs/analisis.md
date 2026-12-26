@@ -19,7 +19,15 @@ Acuan utama ialah [simulator publik](https://robotics.ichibot.id/simulator) yang
 
 Berkas antarmuka publik menyebut Ultimate 5 Max, susunan 14 sensor melengkung, pilihan PID/LQR, kalibrasi, encoder, tes motor, buzzer, waktu putaran, kompetisi, leaderboard, penyimpanan akun dan koneksi server simulasi. Adanya label tidak membuktikan perilaku server atau rumus firmware. Pengujian terbatas pada fitur publik simulator. Ekspor Excel menampilkan pemberitahuan di halaman, tetapi isi workbook resmi belum dapat diverifikasi. Jangan menganggap berkas latihan kompatibel dengan perangkat fisik.
 
-## Pengukuran Ultimate 5 Max
+## Tabel plan dan backup SIMULATOR
+
+P1 lama memakai langkah marker. P1 bawaan sekarang memakai 151 indeks dari **Oval ikut garis** dengan Stop 4 Speed B, CP 1, V 90. Jika CP 1 tidak memiliki koordinat di lintasan, posisi simulasi memakai Start. P4 Technowars 5 memakai **Ganti warna garis** dengan Stop 8 Speed A dari backup. P4 pada Zona Warna dan TechCup tetap khusus lintasan. Data bawaan pada P1 atau P4 memulihkan preset backup setelah konfirmasi. Ekspor dulu jika ingin mempertahankan perubahan.
+
+Import Excel membaca format `ichibot-robot-backup-v1`. Pilih satu plan untuk disalin ke nomor baru. Ekspor plan backup yang kompatibel menulis Info, Pengaturan Plan, Plan N, Checkpoint dan header Setting Robot. Data robot global tidak diimpor. JUMP TO, mask kustom dan plan tanpa sembilan aksi checkpoint memakai format LFM agar data tambahan tetap utuh. Belum diuji untuk pemulihan pada robot fisik atau server resmi.
+
+Hasil uji browser untuk backup 26 Desember 2026 menunjukkan 9 × 151 × 22 nilai indeks sama setelah impor dan ekspor. P1 dan P4 bawaan juga cocok dengan pengaturan dan baris checkpoint asli. Ini menguji data numerik. Interpretasi mode gerak tetap memerlukan validasi perangkat. Pada Technowars P4 baru dari Start, PID menyelesaikan i008 dalam 7,364 s tanpa mencapai marker finis, LQR kehilangan garis di i004 pada 2,659 s.
+
+## Pengukuran Ultimate 5 Max sebelum mengganti preset P4 Technowars
 
 Pengujian dilakukan dari Start melalui keypad dan pengaturan pada simulator publik, dengan P4 Ganti warna garis. Untuk Stop 000, LFM dan simulator publik sama-sama menampilkan 1,53 detik. Durasi ini sesuai dengan Delay 50 ms ditambah 740 hitungan Timer A pada 2 ms per hitungan.
 
@@ -74,12 +82,12 @@ Instruksi P6 dan P7 dioptimalkan secara terpisah untuk setiap jalur dari PDF. Se
 Untuk menjaga hasil antarperangkat, ambang bawaan TechCup menggunakan hasil sampling tetap 800 × 640 dari gambar PDF. File `src/techcup.rle` memuat data biner dalam base64. Setiap 16 bit big-endian menyimpan bit warna hitam dan 15 bit panjang run, diurutkan mendatar dari kiri atas. Lintasan unggahan dan kalibrasi lain tetap diproses di browser.
 
 - Pilih jalur merah atau biru dan ST Start. Profil baru membuka **P6 TechCup Finish LQR**. Profil lama mempertahankan plan pilihan pengguna. P5 menjalankan 31 cm, belok kanan 125° dan 26 cm mengikuti garis, menunggu sensor tengah dan menempuh 23 cm, lalu maju 152 mm menurut encoder kiri. Plan berhenti pada fase Action di i:003. Uji LQR bawaan mencapai CP 01 pada 2,911 s dan 2,910 s. Ini latihan satu sektor.
-- P4 menguji perintah 10 cm. Odometri terbaca 100,11 mm pada kedua jalur. P3 menguji 250 hitungan Timer A selama 500 ms. P2 murni mengikuti sensor dan bisa kehilangan garis di percabangan awal. P1 melalui enam titik pada rute panduan dari PDF. P1 tidak memakai pengendali motor. Pusat rotasi kedua jalur di raster 800 × 640 diukur pada (398,5, 315).
+- P4 menguji perintah 10 cm. Odometri terbaca 100,11 mm pada kedua jalur. P3 menguji 250 hitungan Timer A selama 500 ms. P2 murni mengikuti sensor dan bisa kehilangan garis di percabangan awal. Plan Rute panduan melalui enam titik dari PDF tanpa memakai pengendali motor. Pusat rotasi kedua jalur di raster 800 × 640 diukur pada (398,5, 315).
 - Editor lintasan mengatur skala fisik dalam mm per piksel kanvas. TechCup memakai 7,5 mm/px. Pengaturan perangkat dan program tersimpan per lintasan di IndexedDB. Berkas Excel LFM membawa satu plan. Untuk memindahkan konfigurasi lintasan kustom gunakan .ichibot.json.
 
 ## Navigasi dan aturan
 
-- Di tabel, klik angka untuk mengedit, tekan Enter untuk menyimpan atau Esc untuk membatalkan. Klik label satuan untuk memilih satuan berikutnya. Nomor indeks membuka editor lengkap. Pola 0 menampilkan EQ dengan mask 1560, tetapi menggunakan pembanding khusus saat berjalan. Indeks kosong mengikuti nilai P4 mulai i003, termasuk Delay 100 ms, roda 50/50 dan kecepatan A/B 90/10.
+- Di tabel, klik angka untuk mengedit, tekan Enter untuk menyimpan atau Esc untuk membatalkan. Klik label satuan untuk memilih satuan berikutnya. Nomor indeks membuka editor lengkap. Pola 0 menampilkan EQ dengan mask 1560, tetapi menggunakan pembanding khusus saat berjalan. Indeks kosong mengikuti nilai P4 Technowars mulai i009, termasuk Delay 100 ms, roda 50/50 dan kecepatan A/B 90/10.
 - PID dan LQR memiliki dT dan batas motor terpisah untuk setiap slot. Kp dan Kd menerima 0–255, Ki menerima −99 hingga 99, dT menerima 1–1000 ms. Setelan lama disalin ke dua mode saat migrasi.
 
 - Pilih to MAIN MENU dengan DWNL tiga kali lalu OKL. Di HARDWARE buka Run Control, ubah LQR/PID dengan UPR, lalu buka Setting untuk mengatur slot 1–5. Motor DC menguji dua arah di tempat. Encoder menampilkan pulsa, jarak dan sudut. Tombol OKL mereset pembacaan. ADVANCE memuat Checkpoint, Mirror Plan, Plan Display, reset, kecepatan, Lost Line dan nama robot.

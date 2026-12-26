@@ -187,7 +187,8 @@ export function initial(track: Track, origin = 'start', surface?: Surface | null
     running: false,
     visited: [] as string[],
     checkpoint: start.id,
-    routeOffset: track.lane && plan.number === 1 && !plan.program ? routeDistance(start.id) : null,
+    routeOffset:
+      track.lane && (plan.guide || plan.number === 1) && !plan.program ? routeDistance(start.id) : null,
     inverted: false,
     cal: 0,
     lastIndex: Math.max(0, first - 1),

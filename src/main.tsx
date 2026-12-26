@@ -78,7 +78,7 @@ const info = {
       <p>
         P5 Start ke CP 01 hanya menguji sektor awal. Empat indeks memakai jarak, sudut, sensor, lalu encoder
         kiri. P4 menguji jarak 10 cm dan P3 menguji 250 hitungan timer. Gunakan P2 untuk mencoba 14 sensor
-        tanpa program indeks. P1 mengikuti rute panduan sampai akhir tanpa kendali motor.
+        tanpa program indeks. Rute panduan mengikuti lintasan tanpa kendali motor.
       </p>
       <h3>Mode latihan</h3>
       <p>
@@ -120,7 +120,7 @@ const info = {
       </p>
       <p>
         Ini simulasi latihan. Respons motor, PID/LQR dan ADC merupakan perkiraan. Fan dan Gripper hanya
-        indikator. Excel memakai format LFM. Lihat{' '}
+        indikator. Import Excel menerima backup SIMULATOR dan file LFM. Pilih satu plan untuk disalin ke slot baru. Lihat{' '}
         <a
           className="underline"
           href="https://robotics.ichibot.id/docs/ultimate-5-max"
@@ -382,7 +382,7 @@ function App() {
   const [free, setFree] = useState(false)
   const [full, setFull] = useState(false)
   const notifySave = useRef(false)
-  const previousTrack = useRef(track.id)
+  const previousTrack = useRef('')
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = light ? 'light' : 'dark'
     try {
@@ -392,13 +392,19 @@ function App() {
     }
   }, [light])
   useLayoutEffect(() => {
-    controls.reset(track.id === previousTrack.current ? useRobot.getState().origin : 'start')
-    previousTrack.current = track.id
+    controls.reset(
+      program?.selectedCp !== undefined
+        ? (track.checkpoints[program.selectedCp - 1]?.id ?? 'start')
+        : track.id + ':' + track.selectedPlan === previousTrack.current
+          ? useRobot.getState().origin
+          : 'start',
+    )
+    previousTrack.current = track.id + ':' + track.selectedPlan
     setZoom(1)
     setPan({ x: 0, y: 0 })
     setFree(false)
     useRobot.setState({ nav: home(), pressed: '' })
-  }, [surface, track.id, track.selectedPlan, track.start, track.sensorConfig])
+  }, [surface, track.id, track.selectedPlan, track.start, track.sensorConfig, program?.selectedCp])
   const activeSteps = track.plans[track.selectedPlan].steps
   useLayoutEffect(() => {
     if (useRobot.getState().sim.elapsed === 0 && !useRobot.getState().sim.running) controls.reset()
@@ -545,7 +551,18 @@ function App() {
             icon={Flag}
             value={origin}
             options={origins.map((p, i) => ({ key: p.id, prefix: i ? undefined : 'ST', title: p.name }))}
-            select={controls.reset}
+            select={(key) => {
+              if (program?.selectedCp !== undefined) {
+                const selectedCp = origins.findIndex((p) => p.id === key)
+                save({
+                  ...track,
+                  plans: track.plans.map((p, i) =>
+                    i === track.selectedPlan ? { ...p, program: { ...program, selectedCp } } : p,
+                  ),
+                })
+              }
+              controls.reset(key)
+            }}
           />
           <Button
             variant="outline"

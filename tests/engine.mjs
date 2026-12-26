@@ -157,11 +157,25 @@
   local.hardware.mode = 'LQR'
   drive(regular, local, signals, 80, 3)
   check(limited.wheelL < regular.wheelL, 'PID independent wheel limit')
+  const { encode, decode } = await import('/src/backup.ts')
+  for (const track of useLibrary.getState().tracks) {
+    const p = track.plans.find((p) => p.number === 1).program
+    check(
+      p.rows.length === 151 && p.stop === 4 && p.stopPhase === 'Speed B' && p.selectedCp === 1,
+      'P1 settings ' + track.id,
+    )
+    check(encode(p.rows[1]).join() === '1,8,0,80,30,1,110,-80,0,0,90,10,50,0,0,0,0,0,1,2,0', 'P1 index 1')
+    check(
+      p.rows.every((row) => encode(decode(encode(row))).join() === encode(row).join()),
+      'P1 numeric conversion',
+    )
+  }
   const report = []
   for (const [id, num, mode] of [
     ['zone', 4, 'LQR'],
     ['zone', 4, 'PID'],
     ['technowars', 4, 'LQR'],
+    ['technowars', 4, 'PID'],
     ...['techcup-red', 'techcup-blue'].flatMap((id) =>
       [4, 5, 6, 7].map((n) => [id, n, n === 7 ? 'PID' : 'LQR']),
     ),
@@ -184,14 +198,16 @@
           Math.abs(state.pose.x - (mode === 'PID' ? 380 : 518)) < 10,
         'Zone ' + mode,
       )
-    if (id === 'technowars')
+    if (id === 'technowars') {
+      const pg = track.plans[track.selectedPlan].program
+      check(pg.stop === 8 && pg.rows[1].left === 150 && pg.rows[1].right === -180, 'P4 backup')
       check(
-        state.status === 'Keluar dari lintasan' &&
-          state.index === 2 &&
-          state.lastIndex === 1 &&
-          Math.abs(state.elapsed - 3.695) < 0.02,
-        'P4 exit',
+        mode === 'PID'
+          ? state.status === 'Selesai' && state.index === 8
+          : state.status === 'LOST LINE' && state.index === 4,
+        'P4 backup trace ' + mode,
       )
+    }
     if (num >= 6) {
       check(
         state.routeOffset === null &&

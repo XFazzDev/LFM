@@ -1,3 +1,4 @@
+import { referencePlan } from './backup'
 import { useRef, useState } from 'react'
 import { UploadCloud, Trash2, RotateCcw, Save, Crosshair, Hand, Flag, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,7 +11,6 @@ import {
   LIMIT,
   markers,
   type Point,
-  newPlan,
   newStep,
   useLibrary,
   WIDTH,
@@ -247,9 +247,14 @@ function Calibration({ original, close }: { original: Track; close: () => void }
           if (!original.finish && track.finish) steps.push(newStep('finish', steps.length))
           return { ...plan, steps }
         })
-      : [newPlan(track)]
+      : [
+          referencePlan(
+            1,
+            track.checkpoints.map((c) => c.id),
+          ),
+        ]
     if (original.lane && !track.lane) {
-      const guide = plans.findIndex((p) => p.number === 1)
+      const guide = plans.findIndex((p) => p.guide)
       if (guide >= 0) plans[guide] = { ...plans[guide], name: 'Latihan manual' }
     }
     useLibrary.getState().save({ ...track, plans, name: track.name.trim(), thumbnail: thumb.toDataURL() })

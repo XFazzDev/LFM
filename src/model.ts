@@ -1,3 +1,4 @@
+import { referencePlan } from './backup'
 import { previousProgram, priorPidProgram, raceProgram } from './techcupPlan'
 import { hardwareSchema, separatePID } from './hardware'
 import { blankIndex, colorPlan, techCupSector, newProgram, programSchema, instruction } from './program'
@@ -61,6 +62,7 @@ const step = z.object({
   direction: z.enum(['Kiri', 'Kanan']).default('Kanan'),
 })
 export const planSchema = z.object({
+  guide: z.boolean().optional(),
   pidRevision: z.number().optional(),
   raceRevision: z.number().optional(),
   raceMode: z.enum(['PID', 'LQR']).optional(),
@@ -143,7 +145,12 @@ export function importTrack(json: unknown): Track {
     keys.add(cp.id)
   }
   if (!data.finish) keys.delete('finish')
-  const plans = data.plans ?? [newPlan(data)]
+  const plans = data.plans ?? [
+    referencePlan(
+      1,
+      data.checkpoints.map((c) => c.id),
+    ),
+  ]
   if (plans.some((p) => p.steps.some((s) => !keys.has(s.checkpoint))))
     throw Error('Checkpoint pada plan tidak ditemukan.')
   if (new Set(plans.map((p) => p.number)).size !== plans.length) throw Error('Nomor plan harus unik.')
@@ -351,6 +358,50 @@ function upgrade(t: Track): Track {
       }
       t = { ...t, plans: [...t.plans, preset] }
     }
+  }
+  if (!t.builtin) {
+    const legacy = newPlan(t)
+    t = {
+      ...t,
+      plans: t.plans.map((p) =>
+        JSON.stringify(p) === JSON.stringify(legacy)
+          ? referencePlan(
+              1,
+              t.checkpoints.map((c) => c.id),
+            )
+          : p,
+      ),
+    }
+  }
+  if (t.builtin) {
+    const ids = t.checkpoints.map((c) => c.id)
+    const old1 = t.lane
+      ? newPlan(t, 1, 'Rute panduan', 45)
+      : t.id === 'technowars'
+        ? newPlan(t, 1, 'Ikuti sensor', 60)
+        : t.id === 'oval'
+          ? newPlan(t, 1, 'Oval ikut garis', 90)
+          : newPlan(t, 1, 'Latihan dasar', 60)
+    const plans = t.plans.map((p) => {
+      if (p.number === 1 && JSON.stringify(p) === JSON.stringify(old1)) return referencePlan(1, ids)
+      if (
+        p.number === 4 &&
+        t.id === 'technowars' &&
+        p.name === 'Ganti warna garis' &&
+        JSON.stringify(p.program) === JSON.stringify(colorPlan())
+      )
+        return referencePlan(4, ids)
+      return p
+    })
+    if (!plans.some((p) => p.number === 1) && plans.length < 99) plans.push(referencePlan(1, ids))
+    if (
+      t.lane &&
+      plans.length < 99 &&
+      !plans.some((p) => !p.program && p.name === 'Rute panduan') &&
+      t.plans.some((p) => JSON.stringify(p) === JSON.stringify(old1))
+    )
+      plans.push({ ...old1, number: Math.max(...plans.map((p) => p.number)) + 1, guide: true })
+    t = { ...t, plans }
   }
   return t
 }
