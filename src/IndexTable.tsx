@@ -461,6 +461,7 @@ export function IndexTable({
         <label>
           Run Control
           <select
+            disabled={track.hardware.chios === 6}
             value={track.hardware.mode}
             onChange={(e) =>
               save({

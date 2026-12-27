@@ -1,4 +1,4 @@
-import { gains, hardwareSchema, type Hardware, type Profile } from './hardware'
+import { factoryProfiles, gains, hardwareSchema, type Hardware, type Profile } from './hardware'
 import {
   changeAction,
   delays,
@@ -206,7 +206,9 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
         link('Motor DC'),
         link('Encoder'),
         link('Buzzer'),
-        choose('Run Control', h.mode, ['LQR', 'PID'], (mode) => hw({ mode })),
+        ...(h.chios === 6
+          ? []
+          : [choose('Run Control', h.mode, ['LQR', 'PID'] as const, (mode) => hw({ mode }))]),
         item(h.mode + ' Setting', () => go('Setting')),
         backRow,
       ]
@@ -318,8 +320,9 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
         speed,
         {
           ...number('Lost Line', h.lost, 0, 5000, (lost) => hw({ lost }), 'ms', 10),
-          value: h.lost ? h.lost + 'ms' : 'OFF',
+          value: h.lost ? h.lost + (h.chios === 6 ? ' tick' : 'ms') : 'OFF',
         },
+        ...(h.chios === 6 ? [item('PID Setting', () => go('Setting'))] : []),
         item('Robot Name', () => go('Name')),
         backRow,
       ]
@@ -342,7 +345,20 @@ export function screen(t: Track, state: Runtime, key = '', long = false) {
       rows = [
         item('Cancel', back),
         item('Confirm', () => {
-          if (page === 'Reset Setting') save({ hardware: hardwareSchema.parse({}) })
+          if (page === 'Reset Setting')
+            save({
+              hardware:
+                h.chios === 6
+                  ? {
+                      ...hardwareSchema.parse({}),
+                      chios: 6,
+                      mode: 'PID',
+                      profiles: factoryProfiles(6),
+                      alternateProfiles: h.alternateProfiles,
+                      previousMode: h.previousMode,
+                    }
+                  : hardwareSchema.parse({}),
+            })
           else if (pg)
             program({
               rows: pg.rows.map(blankIndex),

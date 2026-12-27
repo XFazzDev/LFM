@@ -107,3 +107,21 @@ Gunakan npm ci dan Python dengan Playwright serta Chromium. Variabel CHROMIUM me
 
 1. Jalankan `npm run dev -- --port 5173` lalu `python3 tests/engine.py` untuk menguji aturan dan merekam waktu simulasi. Pengujian ini memuat modul TypeScript melalui Vite.
 2. Jalankan `npm run build` dan `npm run preview -- --port 3000`, lalu `python3 tests/simulator.py` di terminal lain. Gunakan PREVIEW_URL untuk menguji versi yang sudah di-deploy. Pengujian UI memakai profil sementara.
+
+## Profil Chios 6.4.7
+
+Pilih versi di atas kanvas. Setelan PID disimpan terpisah per versi dan per lintasan. Di LCD, buka ADVANCE → PID Setting. Di Tabel plan, gulir ke PID Setting untuk mengedit atau mengembalikan satu slot. LFM memakai PID untuk versi 6. Memilih preset finis TechCup akan mengaktifkan profil yang dipakai saat penyetelan. P6 dan P7 memakai 8.5.2, sedangkan TechCup Finish Chios 6 memakai 6.4.7.
+
+Nilai awal berasal dari inisialisasi rekaman 24 byte pada aplikasi Xtensa unggahan di sekitar 0x400d330c–0x400d3382. Urutan baca dan pemakaian parameter diperiksa di 0x400e94a8–0x400e992c dan 0x400e9b23–0x400e9b6c.
+
+| Slot | Kp | Ki | Kd | dT (ms) | Min | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 6 | 0 | 20 | 1 | -50 | 250 |
+| 2 | 8 | 0 | 10 | 2 | -100 | 230 |
+| 3 | 8 | 20 | 10 | 2 | -250 | 250 |
+| 4 | 9 | 35 | 15 | 3 | -255 | 255 |
+| 5 | 10 | 40 | 20 | 3 | -255 | 255 |
+
+Mode CENTER memakai bobot absolut 1, 2, 3, 4, 6, 8, 11 dari tengah ke tepi. Dua sensor tengah aktif menghasilkan nol. Integral memakai presisi float32. Lost Line menghitung pembaruan pengendali. Pencarian garis saat belok mencakup sensor terluar sesuai arah dengan mask 0x3ff0 atau 0x03ff (0x400ea088–0x400ea0bb). Respons mekanis roda, throttle dan fase lain masih memakai pendekatan LFM. Belum ada pengukuran langsung pada perangkat keras. Berkas firmware tidak dibundel.
+
+Buka `?chios=6&lane=red` atau `?chios=6&lane=blue` untuk memilih preset PID jalur tersebut. Dengan setelan bawaan, pengujian dari Start melewati CP1–6 berurutan dan finis di indeks 020 pada 19,317 s (merah) dan 19,741 s (biru). Pada Technowars P4, indeks 008 selesai pada 7,411 s tetapi robot belum mencapai marker finis. Gunakan `?chios=6&table=4` untuk membuka tabelnya. Untuk menguji versi produksi lokal, jalankan `python3 tests/chios6.py` dengan PREVIEW_URL dan CHROMIUM seperti pada uji simulator.

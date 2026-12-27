@@ -1,3 +1,4 @@
+import { selectFirmware } from './model'
 import { selectPlan } from './model'
 import { home } from './lcd'
 import { odometry } from './hardware'
@@ -27,7 +28,6 @@ import {
   Menu,
   Scan,
   Move,
-  Map as MapIcon,
   X,
   Check,
   type LucideIcon,
@@ -373,21 +373,29 @@ function App() {
     }
   })
   const [view, setView] = useState('robot')
-  const requestedTable = useRef(new URLSearchParams(location.search).get('table'))
+  const requestedTable = useRef(new URLSearchParams(location.search))
   useLayoutEffect(() => {
-    const number = Number(requestedTable.current)
-    if (status !== 'ready' || ![1, 4].includes(number)) return
-    requestedTable.current = null
-    const target = tracks.find((t) => t.id === 'technowars')
-    const i = target?.plans.findIndex((p) => p.number === number)
-    if (target && i !== undefined && i >= 0) {
-      save(selectPlan(target, i))
+    if (status !== 'ready') return
+    const params = requestedTable.current
+    const legacy = params.get('chios') === '6'
+    const lane = legacy ? params.get('lane') : null
+    const number = Number(params.get('table') ?? (legacy ? 4 : 0))
+    if (![1, 4].includes(number)) return
+    requestedTable.current = new URLSearchParams()
+    const id = lane === 'red' || lane === 'blue' ? 'techcup-' + lane : 'technowars'
+    const target = tracks.find((t) => t.id === id)
+    if (!target) return
+    const i = target.plans.findIndex((p) => (target.lane ? p.chiosSixRace : p.number === number))
+    if (i < 0) return
+    const selected = selectPlan(target, i)
+    save(legacy ? selectFirmware(selected, 6) : selected)
+    if (!target.lane) {
       setView('plan')
-      const url = new URL(location.href)
-      url.searchParams.delete('table')
-      history.replaceState(null, '', url)
       requestAnimationFrame(() => document.querySelector('.plan-table')?.scrollIntoView({ block: 'nearest' }))
     }
+    const url = new URL(location.href)
+    for (const key of ['table', 'chios', 'lane']) url.searchParams.delete(key)
+    history.replaceState(null, '', url)
   }, [status, tracks, save])
   const [expanded, expand] = useState(false)
   const [dialog, setDialog] = useState<WindowName>(null)
@@ -422,7 +430,15 @@ function App() {
     setPan({ x: 0, y: 0 })
     setFree(false)
     useRobot.setState({ nav: home(), pressed: '' })
-  }, [surface, track.id, track.selectedPlan, track.start, track.sensorConfig, program?.selectedCp])
+  }, [
+    surface,
+    track.id,
+    track.selectedPlan,
+    track.start,
+    track.sensorConfig,
+    program?.selectedCp,
+    track.hardware.chios,
+  ])
   const activeSteps = track.plans[track.selectedPlan].steps
   useLayoutEffect(() => {
     if (useRobot.getState().sim.elapsed === 0 && !useRobot.getState().sim.running) controls.reset()
@@ -594,8 +610,25 @@ function App() {
         <div className={'workspace ' + view + (view === 'plan' && expanded ? ' wide-table' : '')}>
           <section className="panel map-panel">
             <div className="map-title flex items-center">
-              <MapIcon size={18} />
-              <h2>Lintasan</h2>
+              <select
+                className="chios-version"
+                aria-label="Versi Chios"
+                disabled={sim.running}
+                value={track.hardware.chios ?? 8}
+                onChange={(e) => {
+                  const updated = selectFirmware(track, e.target.value === '6' ? 6 : 8)
+                  const { hardware } = updated
+                  save(updated)
+                  toast.success(
+                    hardware.chios === 6
+                      ? 'Chios 6.4.7 · PID aktif untuk lintasan ini'
+                      : 'Chios 8.5.2 · ' + hardware.mode,
+                  )
+                }}
+              >
+                <option value="6">Chios 6.4.7 · PID</option>
+                <option value="8">Chios 8.5.2</option>
+              </select>
               <Button
                 variant="ghost"
                 size="sm"

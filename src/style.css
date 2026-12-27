@@ -2156,3 +2156,17 @@ main.wrap {
     font-size: 12px;
   }
 }
+.map-title .chios-version {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #b9e6ff;
+  background: #172030;
+  max-width: 52%;
+  min-width: 0;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.map-title .chios-version:disabled {
+  opacity: 0.68;
+}

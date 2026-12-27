@@ -58,7 +58,9 @@ export function drive(s: Simulation, t: Track, signals: boolean[], speed: number
     p = h.profiles[slot - 1]
   const { dt, min, max } = p
   const hits = signals.flatMap((on, i) => (on !== s.inverted ? [i - 6.5] : []))
-  s.lostMs = hits.length ? 0 : s.lostMs + 1
+  const legacy = h.chios === 6
+  // Chios 6 counts lost line on controller updates, not on every millisecond.
+  if (!legacy || s.period >= p.pidDt) s.lostMs = hits.length ? 0 : s.lostMs + 1
   if (h.lost && s.lostMs >= h.lost) {
     finish(s, 'LOST LINE')
     return
@@ -68,7 +70,7 @@ export function drive(s: Simulation, t: Track, signals: boolean[], speed: number
   const v =
     s.phase === 'Speed A' && step ? Math.min(speed, start + step * Math.floor((s.phaseMs + 1) / 2)) : speed
   if (h.mode === 'PID') {
-    pidTick(s, p, hits, s.follow, v)
+    pidTick(s, p, hits, s.follow, v, legacy)
     wheels(s, t, s.pidLeft, s.pidRight)
     return
   }
@@ -132,9 +134,18 @@ function auxiliary(s: Simulation, t: Track, surface: Surface, left: boolean) {
   if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return 0
   return Math.round(((255 - surface.gray[y * WIDTH + x]) * 4095) / 255)
 }
-export function seesLine(row: Instruction, signals: boolean[], inverted: boolean) {
+export function seesLine(row: Instruction, signals: boolean[], inverted: boolean, legacy = false) {
   // S14 is the most significant bit. Ignore the trailing side while turning.
-  const mask = row.left < row.right ? 0x1ff0 : row.left > row.right ? 0x3fe : 0x3fff
+  const mask =
+    row.left < row.right
+      ? legacy
+        ? 0x3ff0
+        : 0x1ff0
+      : row.left > row.right
+        ? legacy
+          ? 0x3ff
+          : 0x3fe
+        : 0x3fff
   return signals.some((hit, i) => hit !== inverted && (mask & (1 << (13 - i))) !== 0)
 }
 function triggered(s: Simulation, row: Instruction, signals: boolean[], t: Track, surface: Surface) {
@@ -212,7 +223,7 @@ export function runIndex(s: Simulation, t: Track, signals: boolean[], surface: S
       if (stop && program.stopPhase === 'Action') return finish(s)
       begin(s, search ? 'Cari garis' : 'Speed A')
       continue
-    } else if (phase === 'Cari garis' && seesLine(row, signals, s.inverted)) {
+    } else if (phase === 'Cari garis' && seesLine(row, signals, s.inverted, t.hardware.chios === 6)) {
       s.lastIndex = s.index
       begin(s, 'Speed A')
       continue

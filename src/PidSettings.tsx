@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { hardwareSchema, type Profile } from './hardware'
+import { factoryProfiles, type Profile } from './hardware'
 import { useLibrary, type Track } from './model'
 import { useRobot } from './runtime'
 import { Button } from './ui'
@@ -25,7 +25,7 @@ export function PidSettings({ track }: { track: Track }) {
   }
   return (
     <fieldset disabled={running} className="idx-settings flex flex-wrap items-end gap-2 p-3">
-      <legend className="px-1 font-bold">PID Setting · Chios 8.5.2</legend>
+      <legend className="px-1 font-bold">PID Setting · Chios {h.chios === 6 ? '6.4.7' : '8.5.2'}</legend>
       <label>
         PID NUM
         <select className="block" value={slot} onChange={(e) => select(Number(e.target.value))}>
@@ -65,7 +65,7 @@ export function PidSettings({ track }: { track: Track }) {
         size="sm"
         variant="outline"
         onClick={() => {
-          const factory = hardwareSchema.parse({}).profiles[slot]
+          const factory = factoryProfiles(h.chios)[slot]
           patch(Object.fromEntries(fields.map(([k]) => [k, factory[k]])))
         }}
       >

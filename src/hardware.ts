@@ -20,7 +20,11 @@ const tuning = z.object({
 export function separatePID(p: z.infer<typeof tuning>) {
   return { ...p, pidDt: p.pidDt ?? p.dt, pidMin: p.pidMin ?? p.min, pidMax: p.pidMax ?? p.max }
 }
+const bank = z.array(tuning.transform(separatePID)).length(5)
 export const hardwareSchema = z.object({
+  chios: z.literal(6).optional(),
+  alternateProfiles: bank.optional(),
+  previousMode: z.enum(['PID', 'LQR']).optional(),
   mode: z.enum(['PID', 'LQR']).default('LQR'),
   ppr: n(1, 9999).default(192),
   diameter: n(1, 500).default(38),
@@ -38,30 +42,58 @@ export const hardwareSchema = z.object({
   testSeconds: n(1, 10).default(1),
   testMode: z.enum(['FWD-BWD', 'RGT-LFT', 'LFT-RGT']).default('FWD-BWD'),
   calibration: z.array(n(0, 255)).length(5).default([128, 128, 128, 128, 128]),
-  profiles: z
-    .array(tuning.transform(separatePID))
-    .length(5)
-    .default(() =>
-      [122, 276, 490, 766, 1322].map((qPos, i) => ({
-        qPos,
-        qRate: [740, 3135, 7150, 12785, 20020][i],
-        qInt: 0,
-        effort: 10,
-        filter: 0,
-        kp: [4, 6, 8, 10, 13][i],
-        ki: [4, 6, 10, 16, 18][i],
-        kd: [10, 20, 30, 40, 50][i],
-        pidDt: 2,
-        pidMax: i ? 255 : 230,
-        pidMin: -[100, 150, 170, 200, 255][i],
-        dt: 2,
-        max: i ? 255 : 230,
-        min: -[100, 150, 170, 200, 255][i],
-      })),
-    ),
+  profiles: bank.default(() =>
+    [122, 276, 490, 766, 1322].map((qPos, i) => ({
+      qPos,
+      qRate: [740, 3135, 7150, 12785, 20020][i],
+      qInt: 0,
+      effort: 10,
+      filter: 0,
+      kp: [4, 6, 8, 10, 13][i],
+      ki: [4, 6, 10, 16, 18][i],
+      kd: [10, 20, 30, 40, 50][i],
+      pidDt: 2,
+      pidMax: i ? 255 : 230,
+      pidMin: -[100, 150, 170, 200, 255][i],
+      dt: 2,
+      max: i ? 255 : 230,
+      min: -[100, 150, 170, 200, 255][i],
+    })),
+  ),
 })
 export type Hardware = z.infer<typeof hardwareSchema>
 export type Profile = Hardware['profiles'][number]
+// Chios 6.4.7 initializes five records in Ki, Kp, Kd, max, |min|, dT order.
+export function factoryProfiles(version = 8) {
+  const profiles = hardwareSchema.parse({}).profiles
+  if (version !== 6) return profiles
+  return [
+    [0, 6, 20, 250, 50, 1],
+    [0, 8, 10, 230, 100, 2],
+    [20, 8, 10, 250, 250, 2],
+    [35, 9, 15, 255, 255, 3],
+    [40, 10, 20, 255, 255, 3],
+  ].map(([ki, kp, kd, pidMax, min, pidDt], i) => ({
+    ...profiles[i],
+    ki,
+    kp,
+    kd,
+    pidMax,
+    pidMin: -min,
+    pidDt,
+  }))
+}
+export function switchChios(h: Hardware, version: 6 | 8): Hardware {
+  if ((h.chios ?? 8) === version) return h
+  return {
+    ...h,
+    chios: version === 6 ? 6 : undefined,
+    mode: version === 6 ? 'PID' : (h.previousMode ?? 'LQR'),
+    previousMode: version === 6 ? h.mode : undefined,
+    alternateProfiles: h.profiles,
+    profiles: h.alternateProfiles ?? factoryProfiles(version),
+  }
+}
 // Continuous LQR for the normalized double integrator, optionally augmented
 // by the integral state. Solve the positive stabilizing Riccati root.
 export function gains(p: Profile) {

@@ -170,6 +170,28 @@
       'P1 numeric conversion',
     )
   }
+  const { switchChios } = await import('/src/hardware.ts')
+  const { lineError } = await import('/src/pid.ts')
+  const v8 = hardwareSchema.parse({})
+  v8.profiles[2].ki = 17
+  const v6 = switchChios(v8, 6)
+  check(v6.mode === 'PID' && v6.profiles.map((p) => p.kd).join() === '20,10,10,15,20', 'Chios 6 profiles')
+  check(v6.profiles[2].ki === 20 && v6.profiles[2].pidMin === -250, 'Chios 6 slot 3')
+  v6.profiles[2].ki = 24
+  const restored = switchChios(hardwareSchema.parse(JSON.parse(JSON.stringify(v6))), 8)
+  check(
+    restored.mode === 'LQR' &&
+      restored.profiles[2].ki === 17 &&
+      switchChios(restored, 6).profiles[2].ki === 24,
+    'independent profile banks',
+  )
+  check(
+    Array.from({ length: 14 }, (_, i) => lineError([i - 6.5], 'CENTER', 0, true)).join() ===
+      '11,8,6,4,3,2,1,-1,-2,-3,-4,-6,-8,-11',
+    'Chios 6 sensor map',
+  )
+  check(seesLine(turn, bits(8192), false, true) && !seesLine(turn, bits(8192), false), 'Chios 6 search S14')
+  check(seesLine({ left: 150, right: 50 }, bits(1), false, true), 'Chios 6 search S1')
   const report = []
   for (const [id, num, mode] of [
     ['zone', 4, 'LQR'],
@@ -177,7 +199,7 @@
     ['technowars', 4, 'LQR'],
     ['technowars', 4, 'PID'],
     ...['techcup-red', 'techcup-blue'].flatMap((id) =>
-      [4, 5, 6, 7].map((n) => [id, n, n === 7 ? 'PID' : 'LQR']),
+      [4, 5, 6, 7, 9].map((n) => [id, n, n >= 7 ? 'PID' : 'LQR']),
     ),
   ]) {
     const original = get(id)
@@ -185,6 +207,7 @@
       original,
       original.plans.findIndex((p) => p.number === num),
     )
+    if (num === 9) check(track.hardware.chios === 6, 'Chios 6 race selected')
     if (num >= 6) check(track.hardware.mode === mode, 'preset controller')
     track.hardware.mode = mode
     const surf = surfaceFor(track, track.lane ? surface.preview : null)

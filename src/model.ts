@@ -1,6 +1,6 @@
 import { referencePlan } from './backup'
-import { previousProgram, priorPidProgram, raceProgram } from './techcupPlan'
-import { hardwareSchema, separatePID } from './hardware'
+import { chiosSixProgram, previousProgram, priorPidProgram, raceProgram } from './techcupPlan'
+import { switchChios, hardwareSchema, separatePID } from './hardware'
 import { blankIndex, colorPlan, techCupSector, newProgram, programSchema, instruction } from './program'
 import { z } from 'zod'
 import { create } from 'zustand'
@@ -63,6 +63,7 @@ const step = z.object({
 })
 export const planSchema = z.object({
   guide: z.boolean().optional(),
+  chiosSixRace: z.boolean().optional(),
   pidRevision: z.number().optional(),
   raceRevision: z.number().optional(),
   raceMode: z.enum(['PID', 'LQR']).optional(),
@@ -238,8 +239,25 @@ function zone() {
   return t
 }
 export function selectPlan(track: Track, selectedPlan: number) {
-  const mode = track.plans[selectedPlan].raceMode
-  return { ...track, selectedPlan, hardware: mode ? { ...track.hardware, mode } : track.hardware }
+  const plan = track.plans[selectedPlan]
+  const hardware = plan.chiosSixRace
+    ? switchChios(track.hardware, 6)
+    : plan.raceMode
+      ? { ...switchChios(track.hardware, 8), mode: plan.raceMode }
+      : track.hardware
+  return { ...track, selectedPlan, hardware }
+}
+
+export function selectFirmware(track: Track, version: 6 | 8) {
+  const hardware = switchChios(track.hardware, version)
+  const current = track.plans[track.selectedPlan]
+  if (current.raceMode || current.chiosSixRace) {
+    const match = track.plans.findIndex((p) =>
+      version === 6 ? p.chiosSixRace : p.raceMode === hardware.mode,
+    )
+    if (match >= 0) return { ...track, hardware, selectedPlan: match }
+  }
+  return { ...track, hardware }
 }
 function upgrade(t: Track): Track {
   if (!t.hardware) {
@@ -401,6 +419,17 @@ function upgrade(t: Track): Track {
       t.plans.some((p) => JSON.stringify(p) === JSON.stringify(old1))
     )
       plans.push({ ...old1, number: Math.max(...plans.map((p) => p.number)) + 1, guide: true })
+    if (t.lane && plans.length < 99 && !plans.some((p) => p.chiosSixRace)) {
+      let number = 9
+      while (plans.some((p) => p.number === number)) number++
+      plans.push({
+        number,
+        name: 'TechCup Finish Chios 6',
+        chiosSixRace: true,
+        steps: [],
+        program: chiosSixProgram(t.lane),
+      })
+    }
     t = { ...t, plans }
   }
   return t
